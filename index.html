@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Бильярд</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#F2F4F7;--ink:#14181F;--mute:#6B7480;--rail:#D5DAE1;--line:#DDE1E7;--acc:#E4572E;--felt:#2E6B5E}
+@media (prefers-color-scheme:dark){:root{--bg:#12161B;--ink:#EEF1F5;--mute:#8E98A5;--rail:#2A313A;--line:#262D36}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font:500 15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+#app{height:100%;display:flex;flex-direction:column;gap:10px;padding:max(10px,env(safe-area-inset-top)) 14px calc(env(safe-area-inset-bottom) + 12px)}
+.bar{display:flex;align-items:center;gap:12px}
+.pl{flex:1;min-width:0;padding-bottom:6px;border-bottom:2px solid var(--line);transition:border-color .2s}
+.pl.on{border-color:var(--ink)}
+.pl b{display:block;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl span{display:block;font-size:12.5px;color:var(--mute)}
+.pl.r{text-align:right}
+#tm{order:1;width:44px;text-align:center;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+#tm.low{color:var(--acc)}
+#stage{position:relative;flex:1;min-height:0}
+canvas{position:absolute;inset:0;touch-action:none}
+#hint{min-height:20px;text-align:center;color:var(--mute);font-size:14px}
+#hint button{background:none;border:0;color:var(--ink);font:inherit;font-weight:650;text-decoration:underline;margin-left:6px}
+#ctl{display:flex;gap:14px;align-items:center}
+#ctl.off{visibility:hidden}
+input[type=range]{flex:1;accent-color:var(--ink);height:32px}
+.btn{border:0;border-radius:12px;padding:13px 22px;font:inherit;font-weight:650;background:var(--ink);color:var(--bg);cursor:pointer}
+.btn.acc{background:var(--acc);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}
+.ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:24px;background:color-mix(in srgb,var(--bg) 90%,transparent);z-index:5}
+.ov.show{display:flex}
+.card{width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px}
+.card h1{font-size:28px;font-weight:700;letter-spacing:-.02em}
+.card p{color:var(--mute)}
+.row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.row.me{font-weight:700}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <div class="pl" id="p0"><b></b><span></span></div>
+    <div id="tm">30</div>
+    <div class="pl r" id="p1"><b></b><span></span></div>
+  </div>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="hint"></div>
+  <div id="ctl" class="off"><input id="pw" type="range" min="10" max="100" value="60" aria-label="Сила удара"><button class="btn acc" id="hit">Удар</button></div>
+</div>
+
+<div class="ov show" id="menu"><div class="card">
+  <h1>Бильярд</h1><p>Американский пул на двоих. Создайте игру и отправьте ссылку другу.</p>
+  <button class="btn" id="new">Играть с другом</button>
+  <button class="btn ghost" id="st">Статистика</button>
+</div></div>
+
+<div class="ov" id="wait"><div class="card">
+  <h1>Ждём друга</h1><p>Отправьте приглашение. Игра начнётся, когда друг откроет ссылку.</p>
+  <button class="btn" id="share">Отправить в Telegram</button>
+  <button class="btn ghost" id="copy">Скопировать ссылку</button>
+</div></div>
+
+<div class="ov" id="stats"><div class="card">
+  <h1>Рейтинг</h1><div id="list"></div>
+  <button class="btn ghost" id="sback">Назад</button>
+</div></div>
+
+<div class="ov" id="end"><div class="card">
+  <h1 id="endt"></h1><p>Победы и поражения уже записаны в рейтинг.</p>
+  <button class="btn" id="again">Реванш</button>
+</div></div>
+
+<script>
+const tg = window.Telegram && Telegram.WebApp; if (tg) { tg.ready(); tg.expand(); tg.disableVerticalSwipes && tg.disableVerticalSwipes(); }
+const $ = s => document.querySelector(s);
+const W = 800, H = 400, R = 10, M = 28;
+const POCK = [[M,M,22],[W/2,M-4,25],[W-M,M,22],[M,H-M,22],[W/2,H-M+4,25],[W-M,H-M,22]];
+const COL = ['#fff','#F2B705','#2F6FDE','#D93A3A','#6B3FA0','#F28A1B','#2E9E5B','#8C2F39','#14181F'];
+const TURN_MS = 30000;
+const cv = $('#cv'), cx = cv.getContext('2d');
+let balls = [], S = null, sim = null, me = 0, names = ['', ''], ws, room, cfg = {};
+let placed = true, angle = 0, deadline = 0, pending = false, dragging = false, ready = false, cw = 0, ch = 0, dpr = 1, toL = (x, y) => [x, y];
+const grp = i => i == 8 ? 'e' : i < 8 ? 's' : 't';
+const show = (id, on = true) => $(id).classList.toggle('show', on);
+
+/* ---------- игра ---------- */
+function fresh(first) {
+  balls = [{ x: 200, y: H / 2, vx: 0, vy: 0, on: true }];
+  [[1],[9,2],[3,8,10],[11,4,12,5],[6,13,7,14,15]].forEach((r, k) => r.forEach((n, i) => {
+    balls[n] = { x: 560 + k * R * 1.75, y: H / 2 + (i - k / 2) * (2 * R + .5), vx: 0, vy: 0, on: true };
+  }));
+  S = { turn: first, g: [null, null], hand: false, win: null, msg: '' };
+  placed = true; sim = null; pending = false; deadline = performance.now() + TURN_MS; ui();
+}
+const snap = () => ({ b: balls.map(b => [+b.x.toFixed(2), +b.y.toFixed(2), b.on ? 1 : 0]), turn: S.turn, g: S.g, hand: S.hand, win: S.win, msg: S.msg });
+function apply(s) {
+  s.b.forEach((v, i) => Object.assign(balls[i], { x: v[0], y: v[1], on: !!v[2], vx: 0, vy: 0 }));
+  S = { turn: s.turn, g: s.g, hand: s.hand, win: s.win, msg: s.msg };
+  sim = null; pending = false; placed = !(S.hand && S.turn === me); deadline = performance.now() + TURN_MS; ui();
+}
+const out = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+const canAct = () => ready && S && S.turn === me && !sim && !pending && S.win == null && placed;
+
+function launch(m) {
+  const c = balls[0]; c.x = m.cue[0]; c.y = m.cue[1];
+  const v = m.p / 100 * 1600; c.vx = Math.cos(m.a) * v; c.vy = Math.sin(m.a) * v;
+  const g = S.g[S.turn];
+  sim = { first: null, potted: [], cleared: g ? !balls.some((b, i) => b.on && i > 0 && i != 8 && grp(i) == g) : false };
+  S.hand = false; placed = true; ui();
+}
+function shoot() {
+  if (!canAct()) return;
+  const m = { t: 'shot', cue: [balls[0].x, balls[0].y], a: angle, p: +$('#pw').value };
+  out(m); launch(m); tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred('medium');
+}
+
+function step() {
+  const dt = 1 / 120;
+  balls.forEach((b, i) => {
+    if (!b.on) return;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    const s = Math.hypot(b.vx, b.vy);
+    if (s > 0) { let n = s * Math.exp(-1.1 * dt) - 40 * dt; if (n < 8) n = 0; b.vx *= n / s; b.vy *= n / s; }
+    for (const [px, py, pr] of POCK) if (Math.hypot(b.x - px, b.y - py) < pr) { b.on = false; b.vx = b.vy = 0; sim.potted.push(i); return; }
+    if (b.x < M + R) { b.x = M + R; b.vx = Math.abs(b.vx) * .8; }
+    if (b.x > W - M - R) { b.x = W - M - R; b.vx = -Math.abs(b.vx) * .8; }
+    if (b.y < M + R) { b.y = M + R; b.vy = Math.abs(b.vy) * .8; }
+    if (b.y > H - M - R) { b.y = H - M - R; b.vy = -Math.abs(b.vy) * .8; }
+  });
+  for (let i = 0; i < 16; i++) {
+    const a = balls[i]; if (!a.on) continue;
+    for (let j = i + 1; j < 16; j++) {
+      const b = balls[j]; if (!b.on) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d >= 2 * R || d === 0) continue;
+      const nx = dx / d, ny = dy / d, o = (2 * R - d) / 2;
+      a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o;
+      const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (rv > 0) { const k = rv * .97; a.vx -= k * nx; a.vy -= k * ny; b.vx += k * nx; b.vy += k * ny; }
+      if (i === 0 && sim.first == null) sim.first = j;
+    }
+  }
+}
+const moving = () => balls.some(b => b.on && (b.vx || b.vy));
+
+function evaluate() {
+  const m = S.turn, P = sim.potted, f = sim.first, g = S.g, myg = g[m];
+  let foul = P.includes(0), why = foul ? 'Биток в лузе' : '';
+  if (f == null) { foul = true; why = 'Нет касания шаров'; }
+  else if (myg == null) { if (f == 8) { foul = true; why = 'Первым задет чёрный шар'; } }
+  else if (sim.cleared) { if (f != 8) { foul = true; why = 'Нужно бить по чёрному шару'; } }
+  else if (grp(f) != myg) { foul = true; why = 'Задет чужой шар'; }
+  if (P.includes(8)) S.win = (!foul && sim.cleared) ? m : 1 - m;
+  else {
+    const own = P.filter(i => i > 0);
+    if (myg == null && !foul && own.length) { g[m] = grp(own[0]); g[1 - m] = g[m] == 's' ? 't' : 's'; }
+    if (!(!foul && own.some(i => grp(i) == g[m]))) S.turn = 1 - m;
+    S.hand = foul; S.msg = foul ? 'Фол: ' + why.toLowerCase() : '';
+  }
+  if (!balls[0].on) balls[0] = { x: 200, y: H / 2, vx: 0, vy: 0, on: true };
+}
+function finish() {
+  if (S.turn === me) { evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); deadline = performance.now() + TURN_MS; ui(); }
+  else { sim = null; pending = true; }
+}
+
+/* ---------- интерфейс ---------- */
+function ui() {
+  if (!S) return;
+  [0, 1].forEach(i => {
+    const e = $('#p' + i), g = S.g[i];
+    e.classList.toggle('on', S.turn === i && S.win == null);
+    e.style.order = i === me ? 0 : 2;
+    e.classList.toggle('r', i !== me);
+    e.querySelector('b').textContent = i === me ? 'Вы' : (names[i] || 'Соперник');
+    e.querySelector('span').textContent = g ? (g == 's' ? 'Цельные' : 'Полосатые') + ', осталось ' + balls.filter((b, k) => b.on && k > 0 && k != 8 && grp(k) == g).length : 'Группа не выбрана';
+  });
+  const mine = S.turn === me && S.win == null;
+  $('#ctl').classList.toggle('off', !(mine && placed && !sim));
+  let h = S.msg ? S.msg + '. ' : '';
+  if (S.win != null) h = '';
+  else if (!mine) h += 'Ход соперника';
+  else if (S.hand && !placed) h += 'Коснитесь стола, чтобы поставить биток';
+  else h += 'Наведите пальцем и ударьте';
+  $('#hint').textContent = h;
+  if (mine && S.hand && placed && !sim) { const b = document.createElement('button'); b.textContent = 'Переставить биток'; b.onclick = () => { placed = false; ui(); }; $('#hint').append(b); }
+  if (S.win != null) { $('#endt').textContent = S.win === me ? 'Вы выиграли' : 'Победил ' + (names[S.win] || 'соперник'); show('#end'); } else show('#end', false);
+}
+function tick(t) {
+  if (!S || S.win != null || sim || pending) return;
+  const rem = Math.max(0, (deadline - t) / 1000);
+  $('#tm').textContent = Math.ceil(rem); $('#tm').classList.toggle('low', rem <= 5);
+  if (rem <= 0 && S.turn === me && ready) {
+    S.turn = 1 - me; S.hand = true; S.msg = 'Время вышло'; out({ t: 'end', snap: snap() });
+    deadline = performance.now() + TURN_MS; ui();
+  }
+}
+
+/* ---------- рисование ---------- */
+function ray() {
+  const c = balls[0], dx = Math.cos(angle), dy = Math.sin(angle); let t = 1e9;
+  if (dx > 0) t = Math.min(t, (W - M - R - c.x) / dx); if (dx < 0) t = Math.min(t, (M + R - c.x) / dx);
+  if (dy > 0) t = Math.min(t, (H - M - R - c.y) / dy); if (dy < 0) t = Math.min(t, (M + R - c.y) / dy);
+  balls.forEach((b, i) => {
+    if (!i || !b.on) return;
+    const fx = b.x - c.x, fy = b.y - c.y, pr = fx * dx + fy * dy; if (pr <= 0) return;
+    const d2 = fx * fx + fy * fy - pr * pr; if (d2 > 4 * R * R) return;
+    t = Math.min(t, pr - Math.sqrt(4 * R * R - d2));
+  });
+  return t;
+}
+function drawBall(b, i) {
+  const c = COL[i > 8 ? i - 8 : i];
+  cx.save(); cx.translate(b.x, b.y); cx.beginPath(); cx.arc(0, 0, R, 0, 7); cx.clip();
+  cx.fillStyle = i > 8 ? '#fff' : c; cx.fillRect(-R, -R, 2 * R, 2 * R);
+  if (i > 8) { cx.fillStyle = c; cx.fillRect(-R, -R * .55, 2 * R, R * 1.1); }
+  if (i > 0) { cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(0, 0, 4.6, 0, 7); cx.fill(); cx.fillStyle = '#14181F'; cx.font = '700 6.5px system-ui'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(i, 0, .4); }
+  cx.restore();
+  cx.strokeStyle = 'rgba(0,0,0,.22)'; cx.lineWidth = .8; cx.beginPath(); cx.arc(b.x, b.y, R, 0, 7); cx.stroke();
+}
+function draw() {
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, cw, ch);
+  if (!S) return;
+  const portrait = ch > cw, s = portrait ? Math.min(ch / W, cw / H) : Math.min(cw / W, ch / H);
+  if (portrait) {
+    const tx = cw - (cw - H * s) / 2, ty = (ch - W * s) / 2;
+    cx.translate(tx, ty); cx.rotate(Math.PI / 2); cx.scale(s, s); toL = (x, y) => [(y - ty) / s, (tx - x) / s];
+  } else {
+    const tx = (cw - W * s) / 2, ty = (ch - H * s) / 2;
+    cx.translate(tx, ty); cx.scale(s, s); toL = (x, y) => [(x - tx) / s, (y - ty) / s];
+  }
+  const css = getComputedStyle(document.documentElement);
+  cx.fillStyle = css.getPropertyValue('--rail'); cx.beginPath(); cx.roundRect(0, 0, W, H, 18); cx.fill();
+  cx.fillStyle = css.getPropertyValue('--felt'); cx.beginPath(); cx.roundRect(M, M, W - 2 * M, H - 2 * M, 4); cx.fill();
+  cx.fillStyle = '#14181F'; POCK.forEach(([x, y, r]) => { cx.beginPath(); cx.arc(x, y, r - 5, 0, 7); cx.fill(); });
+  balls.forEach((b, i) => { if (b.on && i) drawBall(b, i); });
+  const c = balls[0];
+  if (c.on) {
+    if (canAct()) {
+      const t = ray(), dx = Math.cos(angle), dy = Math.sin(angle), pull = +$('#pw').value / 100 * 34;
+      cx.strokeStyle = 'rgba(255,255,255,.55)'; cx.lineWidth = 1.5; cx.setLineDash([5, 6]);
+      cx.beginPath(); cx.moveTo(c.x, c.y); cx.lineTo(c.x + dx * t, c.y + dy * t); cx.stroke(); cx.setLineDash([]);
+      cx.beginPath(); cx.arc(c.x + dx * t, c.y + dy * t, R, 0, 7); cx.stroke();
+      cx.strokeStyle = '#C9A66B'; cx.lineWidth = 5; cx.lineCap = 'round';
+      cx.beginPath(); cx.moveTo(c.x - dx * (R + 5 + pull), c.y - dy * (R + 5 + pull)); cx.lineTo(c.x - dx * (R + 190 + pull), c.y - dy * (R + 190 + pull)); cx.stroke();
+    }
+    drawBall(c, 0);
+  }
+}
+let last = 0, acc = 0;
+function frame(t) {
+  const d = Math.min(.05, (t - last) / 1000 || 0); last = t;
+  if (sim) { acc += d; while (acc >= 1 / 120) { acc -= 1 / 120; step(); if (!moving()) { finish(); break; } } }
+  tick(t); draw(); requestAnimationFrame(frame);
+}
+function size() {
+  const r = $('#stage').getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
+  cv.width = cw * dpr; cv.height = ch * dpr; cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+}
+addEventListener('resize', size);
+
+/* ---------- ввод ---------- */
+function pt(e) {
+  if (!S || S.turn !== me || sim || pending || S.win != null || !ready) return;
+  const r = cv.getBoundingClientRect(), [x, y] = toL(e.clientX - r.left, e.clientY - r.top), c = balls[0];
+  if (S.hand && !placed) {
+    const nx = Math.min(W - M - R, Math.max(M + R, x)), ny = Math.min(H - M - R, Math.max(M + R, y));
+    if (!balls.some((b, i) => i && b.on && Math.hypot(b.x - nx, b.y - ny) < 2 * R)) { c.x = nx; c.y = ny; }
+  } else angle = Math.atan2(y - c.y, x - c.x);
+}
+cv.addEventListener('pointerdown', e => { dragging = true; cv.setPointerCapture(e.pointerId); pt(e); });
+cv.addEventListener('pointermove', e => dragging && pt(e));
+cv.addEventListener('pointerup', () => { dragging = false; if (S && S.hand && !placed && S.turn === me && !sim) { placed = true; ui(); } });
+$('#hit').onclick = shoot;
+
+/* ---------- сеть ---------- */
+const url = () => (location.protocol == 'https:' ? 'wss://' : 'ws://') + location.host;
+function connect(r) {
+  room = r; ws = new WebSocket(url());
+  ws.onopen = () => out({ t: 'join', room: r, init: tg ? tg.initData : '' });
+  ws.onmessage = e => on(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(() => room && connect(room), 1500);
+}
+function on(m) {
+  if (m.t === 'state') {
+    me = m.me; names = m.names; ready = !!(names[0] && names[1]);
+    show('#menu', false); show('#wait', !ready);
+    if (!S) { fresh(m.first); if (m.snap) apply(m.snap); }
+    else if (m.snap && !sim) apply(m.snap);
+    ui();
+  } else if (m.t === 'shot') launch(m);
+  else if (m.t === 'end') apply(m.snap);
+  else if (m.t === 'start') { fresh(m.first); }
+  else if (m.t === 'full') { alert('В этой игре уже двое игроков'); room = null; show('#menu'); }
+  else if (m.t === 'err') { alert('Откройте игру из Telegram'); }
+}
+const link = () => cfg.bot && cfg.app ? `https://t.me/${cfg.bot}/${cfg.app}?startapp=${room}` : `${location.origin}/?room=${room}`;
+$('#new').onclick = () => { connect(Math.random().toString(36).slice(2, 8)); show('#menu', false); show('#wait'); };
+$('#share').onclick = () => {
+  const u = 'https://t.me/share/url?url=' + encodeURIComponent(link()) + '&text=' + encodeURIComponent('Сыграем в бильярд?');
+  tg ? tg.openTelegramLink(u) : window.open(u);
+};
+$('#copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link()); $('#copy').textContent = 'Ссылка скопирована'; };
+$('#again').onclick = () => out({ t: 'rematch' });
+$('#st').onclick = () => {
+  const w = new WebSocket(url()); show('#menu', false); show('#stats'); $('#list').innerHTML = '';
+  w.onopen = () => w.send(JSON.stringify({ t: 'stats', init: tg ? tg.initData : '' }));
+  w.onmessage = e => {
+    const l = JSON.parse(e.data).list;
+    $('#list').innerHTML = l.map(x => `<div class="row${x.me ? ' me' : ''}"><span></span><span>${x.w} : ${x.l}</span></div>`).join('') || '<p>Пока нет сыгранных партий.</p>';
+    $('#list').querySelectorAll('.row span:first-child').forEach((el, i) => el.textContent = (l[i].me ? 'Вы' : l[i].name));
+    w.close();
+  };
+};
+$('#sback').onclick = () => { show('#stats', false); show('#menu'); };
+
+fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
+  size(); requestAnimationFrame(frame);
+  const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get('room');
+  if (sp) { show('#menu', false); connect(sp); }
+});
+</script>
+</body>
+</html>
