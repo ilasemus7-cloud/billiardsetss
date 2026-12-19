@@ -21,7 +21,7 @@ html,body{height:100%;background:var(--bg);color:var(--ink);font:500 15px/1.35 s
 #tm.low{color:var(--acc)}
 #stage{position:relative;flex:1;min-height:0}
 canvas{position:absolute;inset:0;touch-action:none}
-#hint{min-height:20px;text-align:center;color:var(--mute);font-size:14px}
+#hint{height:38px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;text-align:center;color:var(--mute);font-size:13.5px;line-height:1.25}
 #hint button{background:none;border:0;color:var(--ink);font:inherit;font-weight:650;text-decoration:underline;margin-left:6px}
 #ctl{display:flex;gap:14px;align-items:center}
 #ctl.off{visibility:hidden}
@@ -36,14 +36,22 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 .card p{color:var(--mute)}
 .row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
 .row.me{font-weight:700}
+.d{display:inline-block;width:11px;height:11px;border-radius:50%;margin:4px 3px 0 0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
+.dots{min-height:15px}
+.btn.sm{padding:8px 12px;font-size:13px;order:3}
+.note{font-size:13px}
+.rules p{font-size:14px;color:var(--ink)}
+.ov{overflow:auto}
+.pl span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
 <div id="app">
   <div class="bar">
-    <div class="pl" id="p0"><b></b><span></span></div>
+    <div class="pl" id="p0"><b></b><span></span><div class="dots"></div></div>
     <div id="tm">30</div>
-    <div class="pl r" id="p1"><b></b><span></span></div>
+    <div class="pl r" id="p1"><b></b><span></span><div class="dots"></div></div>
+    <button class="btn ghost sm" id="mn">Меню</button>
   </div>
   <div id="stage"><canvas id="cv"></canvas></div>
   <div id="hint"></div>
@@ -53,13 +61,15 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 <div class="ov show" id="menu"><div class="card">
   <h1>Бильярд</h1><p>Американский пул на двоих. Создайте игру и отправьте ссылку другу.</p>
   <button class="btn" id="new">Играть с другом</button>
-  <button class="btn ghost" id="st">Статистика</button>
+  <button class="btn ghost" id="st">Рейтинг</button>
+  <button class="btn ghost" id="r1">Правила</button>
 </div></div>
 
 <div class="ov" id="wait"><div class="card">
   <h1>Ждём друга</h1><p>Отправьте приглашение. Игра начнётся, когда друг откроет ссылку.</p>
   <button class="btn" id="share">Отправить в Telegram</button>
   <button class="btn ghost" id="copy">Скопировать ссылку</button>
+  <button class="btn ghost" id="cancel">Отмена</button>
 </div></div>
 
 <div class="ov" id="stats"><div class="card">
@@ -68,8 +78,27 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 </div></div>
 
 <div class="ov" id="end"><div class="card">
-  <h1 id="endt"></h1><p>Победы и поражения уже записаны в рейтинг.</p>
+  <h1 id="endt"></h1><p id="endp"></p>
   <button class="btn" id="again">Реванш</button>
+  <button class="btn ghost" id="tomenu">В главное меню</button>
+</div></div>
+
+<div class="ov" id="pm"><div class="card">
+  <h1>Меню</h1>
+  <button class="btn" id="resume">Продолжить игру</button>
+  <button class="btn ghost" id="rules2">Правила</button>
+  <button class="btn ghost" id="leave">Выйти из матча</button>
+  <p class="note" id="lnote"></p>
+</div></div>
+
+<div class="ov" id="rules"><div class="card rules">
+  <h1>Правила</h1>
+  <p>Цель: забить все шары своей группы, затем чёрный шар 8.</p>
+  <p>Группа выбирается по первому забитому шару: цельные 1–7 или полосатые 9–15.</p>
+  <p>Забили свой шар без фола — ходите снова. Иначе ход переходит сопернику.</p>
+  <p>Фол: биток в лузе, нет касания, первым задет чужой шар. Соперник ставит биток куда угодно.</p>
+  <p>Чёрный шар раньше времени или с фолом — поражение. На удар даётся 30 секунд.</p>
+  <button class="btn ghost" id="rback">Назад</button>
 </div></div>
 
 <script>
@@ -81,7 +110,7 @@ const COL = ['#fff','#F2B705','#2F6FDE','#D93A3A','#6B3FA0','#F28A1B','#2E9E5B',
 const TURN_MS = 30000;
 const cv = $('#cv'), cx = cv.getContext('2d');
 let balls = [], S = null, sim = null, me = 0, names = ['', ''], ws, room, cfg = {};
-let placed = true, angle = 0, deadline = 0, pending = false, dragging = false, ready = false, cw = 0, ch = 0, dpr = 1, toL = (x, y) => [x, y];
+let placed = true, angle = 0, deadline = 0, pending = false, dragging = false, ready = false, oppOnline = true, oppGone = false, endTitle = "", endNote = "", rulesBack = "#menu", armed = false, cw = 0, ch = 0, dpr = 1, toL = (x, y) => [x, y];
 const grp = i => i == 8 ? 'e' : i < 8 ? 's' : 't';
 const show = (id, on = true) => $(id).classList.toggle('show', on);
 
@@ -91,7 +120,7 @@ function fresh(first) {
   [[1],[9,2],[3,8,10],[11,4,12,5],[6,13,7,14,15]].forEach((r, k) => r.forEach((n, i) => {
     balls[n] = { x: 560 + k * R * 1.75, y: H / 2 + (i - k / 2) * (2 * R + .5), vx: 0, vy: 0, on: true };
   }));
-  S = { turn: first, g: [null, null], hand: false, win: null, msg: '' };
+  S = { turn: first, g: [null, null], hand: false, win: null, msg: '' }; endTitle = endNote = ''; oppGone = false;
   placed = true; sim = null; pending = false; deadline = performance.now() + TURN_MS; ui();
 }
 const snap = () => ({ b: balls.map(b => [+b.x.toFixed(2), +b.y.toFixed(2), b.on ? 1 : 0]), turn: S.turn, g: S.g, hand: S.hand, win: S.win, msg: S.msg });
@@ -155,9 +184,10 @@ function evaluate() {
   if (P.includes(8)) S.win = (!foul && sim.cleared) ? m : 1 - m;
   else {
     const own = P.filter(i => i > 0);
-    if (myg == null && !foul && own.length) { g[m] = grp(own[0]); g[1 - m] = g[m] == 's' ? 't' : 's'; }
+    let assigned = false;
+    if (myg == null && !foul && own.length) { g[m] = grp(own[0]); g[1 - m] = g[m] == 's' ? 't' : 's'; assigned = true; }
     if (!(!foul && own.some(i => grp(i) == g[m]))) S.turn = 1 - m;
-    S.hand = foul; S.msg = foul ? 'Фол: ' + why.toLowerCase() : '';
+    S.hand = foul; S.msg = foul ? 'Фол: ' + why.toLowerCase() : assigned ? 'Группы распределены' : '';
   }
   if (!balls[0].on) balls[0] = { x: 200, y: H / 2, vx: 0, vy: 0, on: true };
 }
@@ -167,26 +197,37 @@ function finish() {
 }
 
 /* ---------- интерфейс ---------- */
+const GN = { s: 'Цельные 1–7', t: 'Полосатые 9–15' };
+const left = g => [1,2,3,4,5,6,7,9,10,11,12,13,14,15].filter(k => grp(k) == g && balls[k].on);
+const dot = n => `<i class="d" style="background:${n > 8 ? `linear-gradient(#fff 26%,${COL[n - 8]} 26% 74%,#fff 74%)` : COL[n]}"></i>`;
+const goal = i => { const g = S.g[i]; if (!g) return 'любой шар, кроме чёрного'; return left(g).length ? GN[g].toLowerCase() : 'чёрный шар 8'; };
 function ui() {
   if (!S) return;
   [0, 1].forEach(i => {
-    const e = $('#p' + i), g = S.g[i];
+    const e = $('#p' + i), g = S.g[i], l = g ? left(g) : [];
     e.classList.toggle('on', S.turn === i && S.win == null);
     e.style.order = i === me ? 0 : 2;
     e.classList.toggle('r', i !== me);
     e.querySelector('b').textContent = i === me ? 'Вы' : (names[i] || 'Соперник');
-    e.querySelector('span').textContent = g ? (g == 's' ? 'Цельные' : 'Полосатые') + ', осталось ' + balls.filter((b, k) => b.on && k > 0 && k != 8 && grp(k) == g).length : 'Группа не выбрана';
+    e.querySelector('span').textContent = !g ? 'Группа ещё не выбрана' : l.length ? GN[g] : 'Остался чёрный 8';
+    e.querySelector('.dots').innerHTML = !g ? '' : (l.length ? l : [8]).map(dot).join('');
   });
   const mine = S.turn === me && S.win == null;
   $('#ctl').classList.toggle('off', !(mine && placed && !sim));
   let h = S.msg ? S.msg + '. ' : '';
   if (S.win != null) h = '';
-  else if (!mine) h += 'Ход соперника';
+  else if (!oppOnline) h = 'Соперник отключился. Ждём возвращения…';
+  else if (!mine) h += 'Ход соперника. Ему нужно: ' + goal(1 - me);
   else if (S.hand && !placed) h += 'Коснитесь стола, чтобы поставить биток';
-  else h += 'Наведите пальцем и ударьте';
+  else h += 'Вам нужно: ' + goal(me) + '. Наведите и ударьте';
   $('#hint').textContent = h;
   if (mine && S.hand && placed && !sim) { const b = document.createElement('button'); b.textContent = 'Переставить биток'; b.onclick = () => { placed = false; ui(); }; $('#hint').append(b); }
-  if (S.win != null) { $('#endt').textContent = S.win === me ? 'Вы выиграли' : 'Победил ' + (names[S.win] || 'соперник'); show('#end'); } else show('#end', false);
+  if (S.win != null) {
+    $('#endt').textContent = endTitle || (S.win === me ? 'Вы выиграли' : 'Победил ' + (names[S.win] || 'соперник'));
+    $('#endp').textContent = endNote || 'Результат записан в рейтинг.';
+    $('#again').style.display = oppGone ? 'none' : '';
+    show('#end');
+  } else show('#end', false);
 }
 function tick(t) {
   if (!S || S.win != null || sim || pending) return;
@@ -259,7 +300,7 @@ function size() {
   const r = $('#stage').getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
   cv.width = cw * dpr; cv.height = ch * dpr; cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
 }
-addEventListener('resize', size);
+new ResizeObserver(size).observe($('#stage'));
 
 /* ---------- ввод ---------- */
 function pt(e) {
@@ -285,7 +326,7 @@ function connect(r) {
 }
 function on(m) {
   if (m.t === 'state') {
-    me = m.me; names = m.names; ready = !!(names[0] && names[1]);
+    me = m.me; names = m.names; ready = !!(names[0] && names[1]); oppOnline = !ready || !!m.online[1 - me];
     show('#menu', false); show('#wait', !ready);
     if (!S) { fresh(m.first); if (m.snap) apply(m.snap); }
     else if (m.snap && !sim) apply(m.snap);
@@ -293,6 +334,17 @@ function on(m) {
   } else if (m.t === 'shot') launch(m);
   else if (m.t === 'end') apply(m.snap);
   else if (m.t === 'start') { fresh(m.first); }
+  else if (m.t === 'left') {
+    oppGone = true; const who = names[1 - me] || 'Соперник';
+    if (S) {
+      if (S.win == null) {
+        S.win = me; sim = null; pending = false;
+        if (m.forfeit) endNote = who + ' вышел из матча. Вам засчитана победа.';
+        else { endTitle = who + ' вышел'; endNote = 'Он покинул комнату до начала игры.'; }
+      } else endNote = who + ' вышел из комнаты.';
+      ui();
+    }
+  }
   else if (m.t === 'full') { alert('В этой игре уже двое игроков'); room = null; show('#menu'); }
   else if (m.t === 'err') { alert('Откройте игру из Telegram'); }
 }
@@ -315,6 +367,25 @@ $('#st').onclick = () => {
   };
 };
 $('#sback').onclick = () => { show('#stats', false); show('#menu'); };
+
+$('#mn').onclick = () => { armed = false; $('#leave').textContent = 'Выйти из матча'; $('#lnote').textContent = ''; show('#pm'); };
+$('#resume').onclick = () => show('#pm', false);
+function openRules(from) { rulesBack = from; show(from, false); show('#rules'); }
+$('#r1').onclick = () => openRules('#menu');
+$('#rules2').onclick = () => openRules('#pm');
+$('#rback').onclick = () => { show('#rules', false); show(rulesBack); };
+function exitRoom() {
+  out({ t: 'leave' }); const w = ws; room = null; try { w.close(); } catch (e) {}
+  S = null; sim = null; ready = false; pending = false; oppOnline = true; oppGone = false; endTitle = endNote = '';
+  ['#pm', '#end', '#wait', '#rules', '#stats'].forEach(id => show(id, false));
+  $('#tm').textContent = '30'; $('#copy').textContent = 'Скопировать ссылку'; show('#menu');
+}
+$('#leave').onclick = () => {
+  if (ready && S && S.win == null && !armed) { armed = true; $('#leave').textContent = 'Да, выйти'; $('#lnote').textContent = 'Соперник увидит, что вы вышли, а вам засчитают поражение.'; return; }
+  exitRoom();
+};
+$('#cancel').onclick = exitRoom;
+$('#tomenu').onclick = exitRoom;
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
