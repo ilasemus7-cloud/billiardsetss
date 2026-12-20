@@ -3,28 +3,60 @@ const { WebSocketServer } = require('ws');
 const TOKEN = process.env.BOT_TOKEN || '';
 const FILE = process.env.STATS_FILE || 'stats.json';
 let stats = {}; try { stats = JSON.parse(fs.readFileSync(FILE)); } catch {}
-// Постоянное хранение: Upstash Redis (бесплатно). Без него рейтинг лежит в файле и может сбрасываться при перезапуске.
+// Хранение рейтинга: Upstash Redis + запасные копии (предыдущая версия, снимки по дням) + копии файлом в Telegram администратору.
 const RURL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, ''), RTOK = process.env.UPSTASH_REDIS_REST_TOKEN || '';
-let redisReady = !RURL;
+const ADMIN = String(process.env.ADMIN_ID || '');
+let redisReady = !RURL, storageError = '', maxPlayers = 0, lastSaved = '', backupTimer = null, lastAlert = 0;
 const rcall = (path, body) => fetch(RURL + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + RTOK }, body: body && JSON.stringify(body) }).then(r => r.json());
+const day = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
+const alertAdmin = text => { if (ADMIN && TOKEN && Date.now() - lastAlert > 3600000) { lastAlert = Date.now(); tgApi('sendMessage', { chat_id: ADMIN, text: '⚠️ ' + text }); } };
+
 async function loadStats() {
   if (!RURL) return;
   try {
     const r = await rcall('/get/stats');
+    if (r.error) throw new Error(r.error);
     if (r.result) stats = JSON.parse(r.result);
-    redisReady = true;
-    if (!r.result && Object.keys(stats).length) save();
-  } catch (e) { console.log('Redis недоступен, повтор через 10 с:', e.message); setTimeout(loadStats, 10000); }
+    lastSaved = r.result || ''; maxPlayers = Object.keys(stats).length;
+    const probe = await rcall('', ['SET', 'probe', '1', 'EX', 60]);   // проверяем, что токен умеет ЗАПИСЫВАТЬ
+    if (probe.error) { storageError = 'токен Redis только для чтения: ' + probe.error; alertAdmin('Рейтинг не сохраняется: ' + storageError + '. Возьмите в Upstash обычный токен, а не Read-Only.'); return; }
+    redisReady = true; storageError = '';
+    console.log('Рейтинг загружен из Redis, игроков:', maxPlayers);
+    if (!r.result && maxPlayers) save();
+  } catch (e) { storageError = e.message; console.log('Redis недоступен, повтор через 10 с:', e.message); setTimeout(loadStats, 10000); }
 }
 function save() {
   const s = JSON.stringify(stats); fs.writeFile(FILE, s, () => {});
-  if (RURL && redisReady) rcall('', ['SET', 'stats', s]).catch(e => console.log('Redis save error:', e.message));
+  if (!RURL || !redisReady) return;
+  const n = Object.keys(stats).length;
+  if (n < maxPlayers) return console.log('Запись в Redis отклонена: игроков стало меньше, чем было');
+  maxPlayers = n;
+  const cmds = [['SET', 'stats', s], ['SET', 'stats:' + day(), s, 'EX', 2592000]];
+  if (lastSaved && lastSaved !== s) cmds.unshift(['SET', 'stats:prev', lastSaved]);
+  lastSaved = s;
+  rcall('/pipeline', cmds).then(r => {
+    const e = [].concat(r).find(x => x && x.error);
+    if (e) { console.log('Redis save error:', e.error); alertAdmin('Не удалось записать рейтинг в Redis: ' + e.error); }
+  }).catch(e => console.log('Redis save error:', e.message));
+}
+function scheduleBackup() { if (!ADMIN || !TOKEN) return; clearTimeout(backupTimer); backupTimer = setTimeout(() => sendBackup('авто'), 3 * 60 * 1000); }
+async function sendBackup(why) {
+  if (!ADMIN || !TOKEN) return false;
+  const fd = new FormData(); fd.append('chat_id', ADMIN);
+  fd.append('caption', `Копия рейтинга (${why}). Игроков: ${Object.keys(stats).length}. Чтобы восстановить, отправьте этот файл боту.`);
+  fd.append('document', new Blob([JSON.stringify(stats)], { type: 'application/json' }), `rating-${day()}.json`);
+  try { return (await fetch(`https://api.telegram.org/bot${TOKEN}/sendDocument`, { method: 'POST', body: fd }).then(r => r.json())).ok; } catch { return false; }
+}
+function restore(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return 0;
+  if (!Object.values(obj).every(x => x && typeof x.name === 'string' && Number.isFinite(x.w) && Number.isFinite(x.l))) return 0;
+  stats = obj; maxPlayers = Object.keys(stats).length; save(); return maxPlayers;
 }
 loadStats();
 
 const app = express();
 app.use(express.static(__dirname + '/public'));
-app.get('/health', (q, r) => r.send('ok'));
+app.get('/health', (q, r) => r.json({ ok: true, storage: RURL ? (redisReady ? 'redis' : 'redis НЕ работает: ' + storageError) : 'файл (рейтинг может пропадать)', players: Object.keys(stats).length }));
 app.get('/config', (q, r) => r.json({ bot: process.env.BOT_USERNAME || '', app: process.env.APP_NAME || '' }));
 // Красивое приглашение: готовое сообщение с картинкой, текстом и кнопкой «Играть» (Bot API: savePreparedInlineMessage)
 app.post('/invite', express.json(), async (req, res) => {
@@ -76,7 +108,7 @@ function record(r, win) {
     const s = stats[a.id] ||= { name: a.name, w: 0, l: 0, opp: [] };
     s.name = a.name; if (s.pts == null) s.pts = s.w * 10; s[k]++; if (k === 'w') s.pts += 10; if (!s.opp.includes(b.id)) s.opp.push(b.id);
   }
-  save();
+  save(); scheduleBackup();
 }
 
 wss.on('connection', ws => {
@@ -152,6 +184,37 @@ const tgApi = (method, body) => fetch(`https://api.telegram.org/bot${TOKEN}/${me
 const newRoom = () => Math.random().toString(36).slice(2, 8);
 const inviteKb = () => ({ inline_keyboard: [[{ text: 'Играть', url: `https://t.me/${BOT}/${APPN}?startapp=${newRoom()}` }], [{ text: 'Разбудить сервер', callback_data: 'wake' }]] });
 
+const say = (chat, text) => tgApi('sendMessage', { chat_id: chat, text });
+async function adminCmd(cmd, msg) {
+  const chat = msg.chat.id, isAdmin = ADMIN && String(msg.from.id) === ADMIN;
+  if (cmd === 'myid') { say(chat, 'Ваш Telegram ID: ' + msg.from.id); return true; }
+  if (!['backup', 'snapshots', 'restore_prev'].includes(cmd) && !/^restore_\d{8}$/.test(cmd)) return false;
+  if (!isAdmin) { say(chat, 'Команда только для администратора. Укажите свой ID в переменной ADMIN_ID (узнать ID: /myid).'); return true; }
+  if (cmd === 'backup') { if (!(await sendBackup('вручную'))) say(chat, 'Не удалось отправить копию.'); return true; }
+  if (!RURL) { say(chat, 'Снимки доступны только при подключённом Redis. Восстановить можно файлом: отправьте его боту.'); return true; }
+  try {
+    if (cmd === 'snapshots') {
+      const r = await rcall('', ['KEYS', 'stats:*']);
+      const l = (r.result || []).map(k => k === 'stats:prev' ? '/restore_prev — предыдущая версия' : /^stats:\d{8}$/.test(k) ? `/restore_${k.slice(6)} — снимок за ${k.slice(6)}` : null).filter(Boolean).sort();
+      say(chat, l.length ? 'Доступные копии:\n' + l.join('\n') : 'Копий пока нет.');
+    } else {
+      const r = await rcall('/get/' + (cmd === 'restore_prev' ? 'stats:prev' : 'stats:' + cmd.slice(8)));
+      const n = r.result ? restore(JSON.parse(r.result)) : 0;
+      say(chat, n ? `Рейтинг восстановлен, игроков: ${n}` : 'Эта копия не найдена или повреждена.');
+    }
+  } catch (e) { say(chat, 'Ошибка: ' + e.message); }
+  return true;
+}
+async function onDocument(msg) {
+  if (!ADMIN || String(msg.from.id) !== ADMIN) return;
+  try {
+    const f = await tgApi('getFile', { file_id: msg.document.file_id });
+    const text = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${f.result.file_path}`).then(r => r.text());
+    const n = restore(JSON.parse(text));
+    say(msg.chat.id, n ? `Рейтинг восстановлен из файла, игроков: ${n}` : 'Файл не похож на копию рейтинга.');
+  } catch (e) { say(msg.chat.id, 'Не удалось прочитать файл.'); }
+}
+
 async function onUpdate(u) {
   const cb = u.callback_query;
   if (cb) {
@@ -159,9 +222,13 @@ async function onUpdate(u) {
     if (!a.ok && cb.message) tgApi('sendMessage', { chat_id: cb.message.chat.id, text: 'Сервер проснулся. Нажмите «Играть».', reply_markup: inviteKb() });
     return;
   }
-  const msg = u.message; if (!msg || !msg.text) return;
+  const msg = u.message; if (!msg) return;
+  if (msg.document) return onDocument(msg);
+  if (!msg.text) return;
   const c = msg.text.match(/^\/(\w+)(?:@(\w+))?/);
-  if (!c || (c[2] && c[2].toLowerCase() !== BOT.toLowerCase()) || !['start', 'play', 'wake'].includes(c[1])) return;
+  if (!c || (c[2] && c[2].toLowerCase() !== BOT.toLowerCase())) return;
+  if (await adminCmd(c[1], msg)) return;
+  if (!['start', 'play', 'wake'].includes(c[1])) return;
   const group = msg.chat.type !== 'private';
   const text = c[1] === 'wake' ? 'Сервер проснулся и готов. Нажмите «Играть».'
     : group ? `${msg.from.first_name} зовёт сыграть в бильярд. Играют первые двое, кто нажмёт «Играть».`
