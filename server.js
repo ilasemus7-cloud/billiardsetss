@@ -96,6 +96,10 @@ wss.on('connection', ws => {
     else if (m.t === 'end') {
       room.snap = m.snap; send(other && other.ws, m);
       if (m.snap.win != null && !room.done) { room.done = true; room.lastWin = m.snap.win; record(room, m.snap.win); }
+    } else if (m.t === 'emo') {
+      const pl = room.p[me], now = Date.now();
+      if (!Number.isInteger(m.e) || m.e < 0 || m.e > 3 || now - (pl.lastEmo || 0) < 4500) return;
+      pl.lastEmo = now; send(other && other.ws, { t: 'emo', e: m.e });
     } else if (m.t === 'leave') {
       const forfeit = room.started && !room.done;
       if (forfeit) { room.done = true; room.lastWin = 1 - me; record(room, 1 - me); }
