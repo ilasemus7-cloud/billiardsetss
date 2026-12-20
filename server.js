@@ -3,7 +3,24 @@ const { WebSocketServer } = require('ws');
 const TOKEN = process.env.BOT_TOKEN || '';
 const FILE = process.env.STATS_FILE || 'stats.json';
 let stats = {}; try { stats = JSON.parse(fs.readFileSync(FILE)); } catch {}
-const save = () => fs.writeFile(FILE, JSON.stringify(stats), () => {});
+// Постоянное хранение: Upstash Redis (бесплатно). Без него рейтинг лежит в файле и может сбрасываться при перезапуске.
+const RURL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, ''), RTOK = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+let redisReady = !RURL;
+const rcall = (path, body) => fetch(RURL + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + RTOK }, body: body && JSON.stringify(body) }).then(r => r.json());
+async function loadStats() {
+  if (!RURL) return;
+  try {
+    const r = await rcall('/get/stats');
+    if (r.result) stats = JSON.parse(r.result);
+    redisReady = true;
+    if (!r.result && Object.keys(stats).length) save();
+  } catch (e) { console.log('Redis недоступен, повтор через 10 с:', e.message); setTimeout(loadStats, 10000); }
+}
+function save() {
+  const s = JSON.stringify(stats); fs.writeFile(FILE, s, () => {});
+  if (RURL && redisReady) rcall('', ['SET', 'stats', s]).catch(e => console.log('Redis save error:', e.message));
+}
+loadStats();
 
 const app = express();
 app.use(express.static(__dirname + '/public'));
@@ -31,13 +48,16 @@ function auth(init) {
 
 const rooms = new Map();
 const send = (w, o) => w && w.readyState === 1 && w.send(JSON.stringify(o));
-const info = r => r.p.forEach((x, i) => x && send(x.ws, { t: 'state', me: i, names: r.p.map(y => y && y.user.name), first: r.first, snap: r.snap, online: r.p.map(y => !!(y && y.ws)) }));
+function info(r) {
+  if (r.p[0] && r.p[1] && !r.started && !r.tossDone && !r.toss) r.toss = { caller: r.lastWin == null ? 1 : 1 - r.lastWin };
+  r.p.forEach((x, i) => x && send(x.ws, { t: 'state', me: i, names: r.p.map(y => y && y.user.name), first: r.first, snap: r.snap, online: r.p.map(y => !!(y && y.ws)), toss: r.toss }));
+}
 
 function record(r, win) {
   const [w, l] = [r.p[win], r.p[1 - win]]; if (!w || !l) return;
   for (const [a, b, k] of [[w.user, l.user, 'w'], [l.user, w.user, 'l']]) {
     const s = stats[a.id] ||= { name: a.name, w: 0, l: 0, opp: [] };
-    s.name = a.name; s[k]++; if (!s.opp.includes(b.id)) s.opp.push(b.id);
+    s.name = a.name; if (s.pts == null) s.pts = s.w * 10; s[k]++; if (k === 'w') s.pts += 10; if (!s.opp.includes(b.id)) s.opp.push(b.id);
   }
   save();
 }
@@ -48,15 +68,21 @@ wss.on('connection', ws => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'stats') {
       const u = auth(m.init); if (!u) return;
-      const mine = stats[u.id] || { w: 0, l: 0, opp: [], name: u.name };
-      const list = [u.id, ...mine.opp].map(id => stats[id] && { name: stats[id].name, w: stats[id].w, l: stats[id].l, me: id === u.id }).filter(Boolean);
-      if (!list.some(x => x.me)) list.push({ name: u.name, w: 0, l: 0, me: true });
-      return send(ws, { t: 'stats', list: list.sort((a, b) => b.w - a.w || a.l - b.l) });
+      const P = x => x.pts ?? x.w * 10, row = (id, x) => ({ name: x.name, w: x.w, l: x.l, pts: P(x), me: id === u.id });
+      const by = (a, b) => b.pts - a.pts || a.l - b.l;
+      const mine = stats[u.id];
+      const friends = [u.id, ...(mine ? mine.opp : [])].map(id => stats[id] && row(id, stats[id])).filter(Boolean);
+      if (!friends.some(x => x.me)) friends.push({ name: u.name, w: 0, l: 0, pts: 0, me: true });
+      friends.sort(by);
+      const sorted = Object.entries(stats).map(([id, x]) => row(id, x)).sort(by).map((x, i) => ({ ...x, rank: i + 1 }));
+      const all = sorted.slice(0, 30), meRow = sorted.find(x => x.me);
+      if (meRow && meRow.rank > 30) all.push(meRow);
+      return send(ws, { t: 'stats', friends, all });
     }
     if (m.t === 'join') {
       const user = auth(m.init); if (!user) return send(ws, { t: 'err' });
       if (!/^[A-Za-z0-9_-]{4,16}$/.test(m.room || '')) return;
-      if (!rooms.has(m.room)) rooms.set(m.room, { id: m.room, p: [null, null], first: 0, snap: null, done: false, started: false });
+      if (!rooms.has(m.room)) rooms.set(m.room, { id: m.room, p: [null, null], first: 0, snap: null, done: false, started: false, tossDone: false, toss: null, lastWin: null });
       room = rooms.get(m.room);
       me = room.p.findIndex(x => x && x.user.id === user.id);
       if (me < 0) me = room.p.findIndex(x => !x);
@@ -69,17 +95,24 @@ wss.on('connection', ws => {
     if (m.t === 'shot') { room.started = true; send(other && other.ws, m); }
     else if (m.t === 'end') {
       room.snap = m.snap; send(other && other.ws, m);
-      if (m.snap.win != null && !room.done) { room.done = true; record(room, m.snap.win); }
+      if (m.snap.win != null && !room.done) { room.done = true; room.lastWin = m.snap.win; record(room, m.snap.win); }
     } else if (m.t === 'leave') {
       const forfeit = room.started && !room.done;
-      if (forfeit) { room.done = true; record(room, 1 - me); }
+      if (forfeit) { room.done = true; room.lastWin = 1 - me; record(room, 1 - me); }
       send(other && other.ws, { t: 'left', forfeit });
       room.p[me] = null;
       if (room.p.every(x => !x)) rooms.delete(room.id);
       room = null;
     } else if (m.t === 'rematch') {
-      room.started = false; room.first = 1 - room.first; room.snap = null; room.done = false;
-      room.p.forEach(x => x && send(x.ws, { t: 'start', first: room.first }));
+      if (!room.done) return;
+      room.started = false; room.snap = null; room.done = false; room.tossDone = false;
+      room.toss = { caller: room.lastWin == null ? 1 : 1 - room.lastWin };
+      room.p.forEach(x => x && send(x.ws, { t: 'toss', caller: room.toss.caller }));
+    } else if (m.t === 'pick') {
+      if (!room.toss || room.toss.caller !== me || !['h', 't'].includes(m.v)) return;
+      const result = Math.random() < .5 ? 'h' : 't', first = result === m.v ? me : 1 - me;
+      room.first = first; room.toss = null; room.tossDone = true;
+      room.p.forEach(x => x && send(x.ws, { t: 'tossres', caller: me, pick: m.v, result, first }));
     }
   });
   ws.on('close', () => {
