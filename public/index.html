@@ -398,9 +398,17 @@ function on(m) {
 }
 const link = () => cfg.bot && cfg.app ? `https://t.me/${cfg.bot}/${cfg.app}?startapp=${room}` : `${location.origin}/?room=${room}`;
 $('#new').onclick = () => { connect(Math.random().toString(36).slice(2, 8)); show('#menu', false); show('#wait'); };
-$('#share').onclick = () => {
-  const u = 'https://t.me/share/url?url=' + encodeURIComponent(link()) + '&text=' + encodeURIComponent('Сыграем в бильярд?');
-  tg ? tg.openTelegramLink(u) : window.open(u);
+$('#share').onclick = async () => {
+  const fallback = () => {
+    const u = 'https://t.me/share/url?url=' + encodeURIComponent(link()) + '&text=' + encodeURIComponent('Сыграем в бильярд?');
+    tg ? tg.openTelegramLink(u) : window.open(u);
+  };
+  if (!(tg && tg.shareMessage && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0'))) return fallback();
+  try {
+    const r = await fetch('/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ init: tg.initData, room }) }).then(x => x.json());
+    if (!r.id) throw 0;
+    tg.shareMessage(r.id, ok => { if (ok) $('#share').textContent = 'Приглашение отправлено'; });
+  } catch (e) { fallback(); }
 };
 $('#copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link()); $('#copy').textContent = 'Ссылка скопирована'; };
 $('#again').onclick = () => out({ t: 'rematch' });
