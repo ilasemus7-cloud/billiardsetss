@@ -26,6 +26,23 @@ const app = express();
 app.use(express.static(__dirname + '/public'));
 app.get('/health', (q, r) => r.send('ok'));
 app.get('/config', (q, r) => r.json({ bot: process.env.BOT_USERNAME || '', app: process.env.APP_NAME || '' }));
+// Красивое приглашение: готовое сообщение с картинкой, текстом и кнопкой «Играть» (Bot API: savePreparedInlineMessage)
+app.post('/invite', express.json(), async (req, res) => {
+  const u = auth(req.body && req.body.init), room = req.body && req.body.room;
+  if (!u || !TOKEN || !BASE || !/^[A-Za-z0-9_-]{4,16}$/.test(room || '')) return res.status(400).json({});
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const url = BOT && APPN ? `https://t.me/${BOT}/${APPN}?startapp=${room}` : `${BASE}/?room=${room}`;
+  const r = await tgApi('savePreparedInlineMessage', {
+    user_id: Number(u.id), allow_user_chats: true, allow_group_chats: true, allow_bot_chats: false, allow_channel_chats: false,
+    result: {
+      type: 'photo', id: 'inv' + room, photo_url: BASE + '/invite.jpg', thumbnail_url: BASE + '/invite.jpg', photo_width: 1280, photo_height: 720, title: 'Бильярд',
+      caption: `🎱 <b>${esc(u.name)}</b> зовёт вас сыграть в бильярд!\nПартия в американский пул на двоих. Нажмите «Играть».`,
+      parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: 'Играть', url }]] }
+    }
+  });
+  if (!r.ok) console.log('savePreparedInlineMessage error:', r.description);
+  res.json(r.ok ? { id: r.result.id } : {});
+});
 const srv = http.createServer(app);
 const wss = new WebSocketServer({ server: srv });
 
