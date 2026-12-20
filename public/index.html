@@ -43,6 +43,11 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 .rules p{font-size:14px;color:var(--ink)}
 .ov{overflow:auto}
 .pl span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.coin{width:96px;height:96px;border-radius:50%;margin:8px auto;display:flex;align-items:center;justify-content:center;font-size:36px;font-weight:700;background:var(--ink);color:var(--bg)}
+.coin.spin{animation:flip 1.7s ease-in-out}
+@keyframes flip{from{transform:rotateY(0)}to{transform:rotateY(1800deg)}}
+.tabs{display:flex;gap:8px}.tabs .btn{flex:1}
+.row small{color:var(--mute);font-weight:500;margin-left:6px}
 </style>
 </head>
 <body>
@@ -62,6 +67,7 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
   <h1>Бильярд</h1><p>Американский пул на двоих. Создайте игру и отправьте ссылку другу.</p>
   <button class="btn" id="new">Играть с другом</button>
   <button class="btn ghost" id="st">Рейтинг</button>
+  <button class="btn ghost" id="s1">Настройки</button>
   <button class="btn ghost" id="r1">Правила</button>
 </div></div>
 
@@ -73,8 +79,26 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 </div></div>
 
 <div class="ov" id="stats"><div class="card">
-  <h1>Рейтинг</h1><div id="list"></div>
+  <h1>Рейтинг</h1><p class="note">За каждую победу +10 очков</p>
+  <div class="tabs"><button class="btn sm" id="tf">Друзья</button><button class="btn sm ghost" id="ta">Все игроки</button></div>
+  <div id="list"></div>
   <button class="btn ghost" id="sback">Назад</button>
+</div></div>
+
+<div class="ov" id="set"><div class="card">
+  <h1>Настройки</h1>
+  <button class="btn ghost" id="snd">Звук: включён</button>
+  <p class="note">Громкость</p>
+  <input id="vol" type="range" min="0" max="100" value="70">
+  <button class="btn ghost" id="sback2">Назад</button>
+</div></div>
+
+<div class="ov" id="coin"><div class="card" style="text-align:center">
+  <h1>Жеребьёвка</h1>
+  <div class="coin" id="coinf">?</div>
+  <p id="cp"></p>
+  <div class="tabs" id="cbtn"><button class="btn" id="ch">Орёл</button><button class="btn" id="ct">Решка</button></div>
+  <button class="btn ghost" id="cexit">Выйти</button>
 </div></div>
 
 <div class="ov" id="end"><div class="card">
@@ -86,6 +110,7 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 <div class="ov" id="pm"><div class="card">
   <h1>Меню</h1>
   <button class="btn" id="resume">Продолжить игру</button>
+  <button class="btn ghost" id="s2">Настройки</button>
   <button class="btn ghost" id="rules2">Правила</button>
   <button class="btn ghost" id="leave">Выйти из матча</button>
   <p class="note" id="lnote"></p>
@@ -110,7 +135,7 @@ const COL = ['#fff','#F2B705','#2F6FDE','#D93A3A','#6B3FA0','#F28A1B','#2E9E5B',
 const TURN_MS = 30000;
 const cv = $('#cv'), cx = cv.getContext('2d');
 let balls = [], S = null, sim = null, me = 0, names = ['', ''], ws, room, cfg = {};
-let placed = true, angle = 0, deadline = 0, pending = false, dragging = false, ready = false, oppOnline = true, oppGone = false, endTitle = "", endNote = "", rulesBack = "#menu", armed = false, cw = 0, ch = 0, dpr = 1, toL = (x, y) => [x, y];
+let placed = true, angle = 0, tleft = TURN_MS, coin = null, pending = false, dragging = false, ready = false, oppOnline = true, oppGone = false, endTitle = "", endNote = "", rulesBack = "#menu", armed = false, cw = 0, ch = 0, dpr = 1, toL = (x, y) => [x, y];
 const grp = i => i == 8 ? 'e' : i < 8 ? 's' : 't';
 const show = (id, on = true) => $(id).classList.toggle('show', on);
 
@@ -121,18 +146,19 @@ function fresh(first) {
     balls[n] = { x: 560 + k * R * 1.75, y: H / 2 + (i - k / 2) * (2 * R + .5), vx: 0, vy: 0, on: true };
   }));
   S = { turn: first, g: [null, null], hand: false, win: null, msg: '' }; endTitle = endNote = ''; oppGone = false;
-  placed = true; sim = null; pending = false; deadline = performance.now() + TURN_MS; ui();
+  placed = true; sim = null; pending = false; tleft = TURN_MS; ui();
 }
 const snap = () => ({ b: balls.map(b => [+b.x.toFixed(2), +b.y.toFixed(2), b.on ? 1 : 0]), turn: S.turn, g: S.g, hand: S.hand, win: S.win, msg: S.msg });
 function apply(s) {
   s.b.forEach((v, i) => Object.assign(balls[i], { x: v[0], y: v[1], on: !!v[2], vx: 0, vy: 0 }));
   S = { turn: s.turn, g: s.g, hand: s.hand, win: s.win, msg: s.msg };
-  sim = null; pending = false; placed = !(S.hand && S.turn === me); deadline = performance.now() + TURN_MS; ui();
+  sim = null; pending = false; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui();
 }
 const out = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
-const canAct = () => ready && S && S.turn === me && !sim && !pending && S.win == null && placed;
+const canAct = () => ready && S && S.turn === me && !sim && !pending && S.win == null && placed && !coin;
 
 function launch(m) {
+  play('cue', m.p / 100);
   const c = balls[0]; c.x = m.cue[0]; c.y = m.cue[1];
   const v = m.p / 100 * 1600; c.vx = Math.cos(m.a) * v; c.vy = Math.sin(m.a) * v;
   const g = S.g[S.turn];
@@ -152,11 +178,11 @@ function step() {
     b.x += b.vx * dt; b.y += b.vy * dt;
     const s = Math.hypot(b.vx, b.vy);
     if (s > 0) { let n = s * Math.exp(-1.1 * dt) - 40 * dt; if (n < 8) n = 0; b.vx *= n / s; b.vy *= n / s; }
-    for (const [px, py, pr] of POCK) if (Math.hypot(b.x - px, b.y - py) < pr) { b.on = false; b.vx = b.vy = 0; sim.potted.push(i); return; }
-    if (b.x < M + R) { b.x = M + R; b.vx = Math.abs(b.vx) * .8; }
-    if (b.x > W - M - R) { b.x = W - M - R; b.vx = -Math.abs(b.vx) * .8; }
-    if (b.y < M + R) { b.y = M + R; b.vy = Math.abs(b.vy) * .8; }
-    if (b.y > H - M - R) { b.y = H - M - R; b.vy = -Math.abs(b.vy) * .8; }
+    for (const [px, py, pr] of POCK) if (Math.hypot(b.x - px, b.y - py) < pr) { b.on = false; b.vx = b.vy = 0; sim.potted.push(i); play('pocket', .6); return; }
+    if (b.x < M + R) { b.x = M + R; b.vx = Math.abs(b.vx) * .8; rail(b.vx); }
+    if (b.x > W - M - R) { b.x = W - M - R; b.vx = -Math.abs(b.vx) * .8; rail(b.vx); }
+    if (b.y < M + R) { b.y = M + R; b.vy = Math.abs(b.vy) * .8; rail(b.vy); }
+    if (b.y > H - M - R) { b.y = H - M - R; b.vy = -Math.abs(b.vy) * .8; rail(b.vy); }
   });
   for (let i = 0; i < 16; i++) {
     const a = balls[i]; if (!a.on) continue;
@@ -167,7 +193,7 @@ function step() {
       const nx = dx / d, ny = dy / d, o = (2 * R - d) / 2;
       a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o;
       const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-      if (rv > 0) { const k = rv * .97; a.vx -= k * nx; a.vy -= k * ny; b.vx += k * nx; b.vy += k * ny; }
+      if (rv > 0) { const k = rv * .97; a.vx -= k * nx; a.vy -= k * ny; b.vx += k * nx; b.vy += k * ny; if (rv > 25) play('ball', rv / 700); }
       if (i === 0 && sim.first == null) sim.first = j;
     }
   }
@@ -192,7 +218,7 @@ function evaluate() {
   if (!balls[0].on) balls[0] = { x: 200, y: H / 2, vx: 0, vy: 0, on: true };
 }
 function finish() {
-  if (S.turn === me) { evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); deadline = performance.now() + TURN_MS; ui(); }
+  if (S.turn === me) { evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); }
   else { sim = null; pending = true; }
 }
 
@@ -213,7 +239,7 @@ function ui() {
     e.querySelector('.dots').innerHTML = !g ? '' : (l.length ? l : [8]).map(dot).join('');
   });
   const mine = S.turn === me && S.win == null;
-  $('#ctl').classList.toggle('off', !(mine && placed && !sim));
+  $('#ctl').classList.toggle('off', !(mine && placed && !sim && !coin));
   let h = S.msg ? S.msg + '. ' : '';
   if (S.win != null) h = '';
   else if (!oppOnline) h = 'Соперник отключился. Ждём возвращения…';
@@ -229,13 +255,15 @@ function ui() {
     show('#end');
   } else show('#end', false);
 }
-function tick(t) {
+function tick(d) {
   if (!S || S.win != null || sim || pending) return;
-  const rem = Math.max(0, (deadline - t) / 1000);
+  const run = ready && oppOnline && !coin;
+  if (run) tleft = Math.max(0, tleft - d * 1000);
+  const rem = tleft / 1000;
   $('#tm').textContent = Math.ceil(rem); $('#tm').classList.toggle('low', rem <= 5);
-  if (rem <= 0 && S.turn === me && ready) {
+  if (tleft <= 0 && S.turn === me && run) {
     S.turn = 1 - me; S.hand = true; S.msg = 'Время вышло'; out({ t: 'end', snap: snap() });
-    deadline = performance.now() + TURN_MS; ui();
+    tleft = TURN_MS; ui();
   }
 }
 
@@ -294,7 +322,7 @@ let last = 0, acc = 0;
 function frame(t) {
   const d = Math.min(.05, (t - last) / 1000 || 0); last = t;
   if (sim) { acc += d; while (acc >= 1 / 120) { acc -= 1 / 120; step(); if (!moving()) { finish(); break; } } }
-  tick(t); draw(); requestAnimationFrame(frame);
+  tick(d); draw(); requestAnimationFrame(frame);
 }
 function size() {
   const r = $('#stage').getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
@@ -304,7 +332,7 @@ new ResizeObserver(size).observe($('#stage'));
 
 /* ---------- ввод ---------- */
 function pt(e) {
-  if (!S || S.turn !== me || sim || pending || S.win != null || !ready) return;
+  if (!S || S.turn !== me || sim || pending || S.win != null || !ready || coin) return;
   const r = cv.getBoundingClientRect(), [x, y] = toL(e.clientX - r.left, e.clientY - r.top), c = balls[0];
   if (S.hand && !placed) {
     const nx = Math.min(W - M - R, Math.max(M + R, x)), ny = Math.min(H - M - R, Math.max(M + R, y));
@@ -330,8 +358,11 @@ function on(m) {
     show('#menu', false); show('#wait', !ready);
     if (!S) { fresh(m.first); if (m.snap) apply(m.snap); }
     else if (m.snap && !sim) apply(m.snap);
+    if (ready && m.toss && !coin) coinChoose(m.toss.caller);
     ui();
-  } else if (m.t === 'shot') launch(m);
+  } else if (m.t === 'toss') { fresh(0); coinChoose(m.caller); }
+  else if (m.t === 'tossres') tossRes(m);
+  else if (m.t === 'shot') launch(m);
   else if (m.t === 'end') apply(m.snap);
   else if (m.t === 'start') { fresh(m.first); }
   else if (m.t === 'left') {
@@ -356,28 +387,39 @@ $('#share').onclick = () => {
 };
 $('#copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link()); $('#copy').textContent = 'Ссылка скопирована'; };
 $('#again').onclick = () => out({ t: 'rematch' });
+let tab = 'friends', STATS = null;
+function renderStats() {
+  const l = STATS ? STATS[tab] : [], box = $('#list'); box.innerHTML = '';
+  $('#tf').classList.toggle('ghost', tab !== 'friends'); $('#ta').classList.toggle('ghost', tab !== 'all');
+  l.forEach((x, i) => {
+    const r = document.createElement('div'), a = document.createElement('span'), b = document.createElement('span'), sm = document.createElement('small');
+    r.className = 'row' + (x.me ? ' me' : ''); a.textContent = (tab === 'all' ? x.rank + '. ' : '') + (x.me ? 'Вы' : x.name);
+    b.textContent = x.pts + ' очк.'; sm.textContent = x.w + ':' + x.l; b.append(sm); r.append(a, b); box.append(r);
+  });
+  if (!l.length) box.textContent = 'Пока нет сыгранных партий.';
+}
+$('#tf').onclick = () => { tab = 'friends'; renderStats(); };
+$('#ta').onclick = () => { tab = 'all'; renderStats(); };
 $('#st').onclick = () => {
-  const w = new WebSocket(url()); show('#menu', false); show('#stats'); $('#list').innerHTML = '';
+  const w = new WebSocket(url()); show('#menu', false); show('#stats'); STATS = null; renderStats();
   w.onopen = () => w.send(JSON.stringify({ t: 'stats', init: tg ? tg.initData : '' }));
-  w.onmessage = e => {
-    const l = JSON.parse(e.data).list;
-    $('#list').innerHTML = l.map(x => `<div class="row${x.me ? ' me' : ''}"><span></span><span>${x.w} : ${x.l}</span></div>`).join('') || '<p>Пока нет сыгранных партий.</p>';
-    $('#list').querySelectorAll('.row span:first-child').forEach((el, i) => el.textContent = (l[i].me ? 'Вы' : l[i].name));
-    w.close();
-  };
+  w.onmessage = e => { STATS = JSON.parse(e.data); renderStats(); w.close(); };
 };
 $('#sback').onclick = () => { show('#stats', false); show('#menu'); };
 
 $('#mn').onclick = () => { armed = false; $('#leave').textContent = 'Выйти из матча'; $('#lnote').textContent = ''; show('#pm'); };
 $('#resume').onclick = () => show('#pm', false);
-function openRules(from) { rulesBack = from; show(from, false); show('#rules'); }
-$('#r1').onclick = () => openRules('#menu');
-$('#rules2').onclick = () => openRules('#pm');
+function openSub(id, from) { rulesBack = from; show(from, false); show(id); }
+$('#r1').onclick = () => openSub('#rules', '#menu');
+$('#rules2').onclick = () => openSub('#rules', '#pm');
+$('#s1').onclick = () => openSub('#set', '#menu');
+$('#s2').onclick = () => openSub('#set', '#pm');
 $('#rback').onclick = () => { show('#rules', false); show(rulesBack); };
+$('#sback2').onclick = () => { show('#set', false); show(rulesBack); };
 function exitRoom() {
   out({ t: 'leave' }); const w = ws; room = null; try { w.close(); } catch (e) {}
   S = null; sim = null; ready = false; pending = false; oppOnline = true; oppGone = false; endTitle = endNote = '';
-  ['#pm', '#end', '#wait', '#rules', '#stats'].forEach(id => show(id, false));
+  coin = null; ['#pm', '#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
   $('#tm').textContent = '30'; $('#copy').textContent = 'Скопировать ссылку'; show('#menu');
 }
 $('#leave').onclick = () => {
@@ -386,6 +428,62 @@ $('#leave').onclick = () => {
 };
 $('#cancel').onclick = exitRoom;
 $('#tomenu').onclick = exitRoom;
+
+/* ---------- звук ---------- */
+let AC = null, NB = null; const LAST = {}, snd = { on: true, vol: .7 };
+try { Object.assign(snd, JSON.parse(localStorage.getItem('snd') || '{}')); } catch (e) {}
+const saveSnd = () => { try { localStorage.setItem('snd', JSON.stringify(snd)); } catch (e) {} };
+function ac() { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; }
+function tone(t, f1, f2, dur, type, gain) {
+  const o = AC.createOscillator(), g = AC.createGain(); o.type = type;
+  o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + .02);
+}
+function noise(t, dur, gain, freq, type) {
+  if (!NB) { NB = AC.createBuffer(1, AC.sampleRate * .3, AC.sampleRate); const d = NB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = NB; f.type = type; f.frequency.value = freq;
+  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  s.connect(f); f.connect(g); g.connect(AC.destination); s.start(t); s.stop(t + dur + .02);
+}
+function play(kind, v) {
+  if (!snd.on || snd.vol <= 0) return;
+  try { ac(); } catch (e) { return; }
+  const t = AC.currentTime; if (t - (LAST[kind] || 0) < .025) return; LAST[kind] = t;
+  const k = snd.vol * Math.min(1, .2 + v * .9);
+  if (kind === 'ball') { tone(t, 2300, 1500, .06, 'sine', .38 * k); tone(t, 3400, 2500, .04, 'sine', .2 * k); noise(t, .025, .25 * k, 4500, 'bandpass'); }
+  else if (kind === 'cue') { tone(t, 150, 55, .13, 'sine', .8 * k); tone(t, 2000, 1300, .05, 'sine', .3 * k); noise(t, .03, .35 * k, 2500, 'bandpass'); }
+  else if (kind === 'rail') { tone(t, 170, 90, .09, 'triangle', .45 * k); noise(t, .04, .2 * k, 900, 'lowpass'); }
+  else if (kind === 'pocket') { tone(t, 480, 150, .22, 'sine', .35 * k); noise(t, .15, .18 * k, 600, 'lowpass'); }
+}
+const rail = v => { v = Math.abs(v); if (v > 40) play('rail', v / 900); };
+addEventListener('pointerdown', () => { try { ac(); } catch (e) {} }, { once: true });
+function sndUI() { $('#snd').textContent = 'Звук: ' + (snd.on ? 'включён' : 'выключен'); $('#vol').value = Math.round(snd.vol * 100); }
+$('#snd').onclick = () => { snd.on = !snd.on; saveSnd(); sndUI(); play('ball', .8); };
+$('#vol').oninput = e => { snd.vol = e.target.value / 100; saveSnd(); };
+$('#vol').onchange = () => play('ball', .8);
+sndUI();
+
+/* ---------- жеребьёвка ---------- */
+function coinChoose(caller) {
+  coin = { caller }; const mineCall = caller === me;
+  $('#cp').textContent = mineCall ? 'Выберите сторону монеты. Угадаете — бьёте первым.' : (names[caller] || 'Соперник') + ' выбирает сторону монеты…';
+  $('#cbtn').style.display = mineCall ? 'flex' : 'none';
+  $('#coinf').textContent = '?'; $('#coinf').classList.remove('spin'); show('#coin'); show('#end', false);
+}
+const pick = v => { $('#cbtn').style.display = 'none'; out({ t: 'pick', v }); };
+$('#ch').onclick = () => pick('h'); $('#ct').onclick = () => pick('t'); $('#cexit').onclick = exitRoom;
+function tossRes(m) {
+  coin = { caller: m.caller }; $('#cbtn').style.display = 'none'; show('#coin');
+  const f = $('#coinf'); f.textContent = '?'; f.classList.remove('spin'); void f.offsetWidth; f.classList.add('spin');
+  $('#cp').textContent = 'Ставка: ' + (m.pick === 'h' ? 'орёл' : 'решка') + '…';
+  setTimeout(() => {
+    f.textContent = m.result === 'h' ? 'О' : 'Р';
+    $('#cp').textContent = 'Выпал ' + (m.result === 'h' ? 'орёл' : 'решка') + '. ' + (m.first === me ? 'Вы бьёте первым!' : (names[m.first] || 'Соперник') + ' бьёт первым.');
+  }, 1700);
+  setTimeout(() => { if (!coin) return; coin = null; show('#coin', false); if (S) { S.turn = m.first; tleft = TURN_MS; ui(); } }, 3700);
+}
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
