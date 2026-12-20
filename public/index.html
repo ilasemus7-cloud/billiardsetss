@@ -48,6 +48,18 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 @keyframes flip{from{transform:rotateY(0)}to{transform:rotateY(1800deg)}}
 .tabs{display:flex;gap:8px}.tabs .btn{flex:1}
 .row small{color:var(--mute);font-weight:500;margin-left:6px}
+.bot{position:relative;display:flex;gap:12px;align-items:center}
+#ctl{flex:1}
+#emb{flex:none;width:48px;height:48px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font-size:24px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+#emb.cd{opacity:.5;font-size:20px;font-weight:700}
+#emp{position:absolute;right:0;bottom:58px;display:none;gap:6px;padding:8px;border-radius:16px;background:var(--bg);box-shadow:0 0 0 1px var(--line),0 8px 24px rgba(0,0,0,.2);z-index:3}
+#emp.show{display:flex}
+#emp button{width:52px;height:52px;border:0;border-radius:12px;background:transparent;font-size:30px;cursor:pointer}
+#emp button:active{background:var(--line)}
+.bub{position:absolute;font-size:56px;line-height:1;z-index:2;pointer-events:none;opacity:0}
+.bub.go{animation:pop 2.4s ease-out forwards}
+@keyframes pop{0%{opacity:0;transform:scale(.3) translateY(10px)}12%{opacity:1;transform:scale(1.15)}22%{transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}
+#bm{left:8px;bottom:8px}#bo{right:8px;top:8px}
 </style>
 </head>
 <body>
@@ -58,9 +70,13 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
     <div class="pl r" id="p1"><b></b><span></span><div class="dots"></div></div>
     <button class="btn ghost sm" id="mn">Меню</button>
   </div>
-  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="stage"><canvas id="cv"></canvas><div class="bub" id="bm"></div><div class="bub" id="bo"></div></div>
   <div id="hint"></div>
-  <div id="ctl" class="off"><input id="pw" type="range" min="10" max="100" value="60" aria-label="Сила удара"><button class="btn acc" id="hit">Удар</button></div>
+  <div class="bot">
+    <div id="ctl" class="off"><input id="pw" type="range" min="10" max="100" value="60" aria-label="Сила удара"><button class="btn acc" id="hit">Удар</button></div>
+    <div id="emp"><button data-e="0">😄</button><button data-e="1">🧴</button><button data-e="2">😎</button><button data-e="3">🥺</button></div>
+    <button id="emb" aria-label="Эмоции">😄</button>
+  </div>
 </div>
 
 <div class="ov show" id="menu"><div class="card">
@@ -360,7 +376,8 @@ function on(m) {
     else if (m.snap && !sim) apply(m.snap);
     if (ready && m.toss && !coin) coinChoose(m.toss.caller);
     ui();
-  } else if (m.t === 'toss') { fresh(0); coinChoose(m.caller); }
+  } else if (m.t === 'emo') showEmo('op', m.e);
+  else if (m.t === 'toss') { fresh(0); coinChoose(m.caller); }
   else if (m.t === 'tossres') tossRes(m);
   else if (m.t === 'shot') launch(m);
   else if (m.t === 'end') apply(m.snap);
@@ -484,6 +501,25 @@ function tossRes(m) {
   }, 1700);
   setTimeout(() => { if (!coin) return; coin = null; show('#coin', false); if (S) { S.turn = m.first; tleft = TURN_MS; ui(); } }, 3700);
 }
+
+/* ---------- эмоции ---------- */
+const EM = ['😄', '🧴', '😎', '🥺'], EMO_CD = 5000; let emoAt = 0, emoTimer = null;
+function showEmo(who, e) {
+  if (!EM[e]) return; const el = $(who === 'me' ? '#bm' : '#bo');
+  el.textContent = EM[e]; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+}
+function emoTick() {
+  const left = emoAt - Date.now(), b = $('#emb');
+  if (left <= 0) { b.classList.remove('cd'); b.textContent = '😄'; clearInterval(emoTimer); emoTimer = null; return; }
+  b.classList.add('cd'); b.textContent = Math.ceil(left / 1000);
+}
+$('#emb').onclick = () => { if (Date.now() < emoAt) return; $('#emp').classList.toggle('show'); };
+document.querySelectorAll('#emp button').forEach(b => b.onclick = () => {
+  if (Date.now() < emoAt || !ready) return;
+  const i = +b.dataset.e; out({ t: 'emo', e: i }); showEmo('me', i);
+  emoAt = Date.now() + EMO_CD; $('#emp').classList.remove('show'); emoTick(); emoTimer = setInterval(emoTick, 250);
+});
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#emp,#emb')) $('#emp').classList.remove('show'); });
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
