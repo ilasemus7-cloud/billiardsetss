@@ -60,6 +60,8 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 .bub.go{animation:pop 2.4s ease-out forwards}
 @keyframes pop{0%{opacity:0;transform:scale(.3) translateY(10px)}12%{opacity:1;transform:scale(1.15)}22%{transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}
 #bm{left:8px;bottom:8px}#bo{right:8px;top:8px}
+.ov{align-items:flex-start}
+.ov .card{margin:auto}
 </style>
 </head>
 <body>
@@ -106,6 +108,10 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
   <button class="btn ghost" id="snd">Звук: включён</button>
   <p class="note">Громкость</p>
   <input id="vol" type="range" min="0" max="100" value="70">
+  <p class="note">Стол</p>
+  <canvas id="tp" width="600" height="300" style="width:100%;border-radius:12px"></canvas>
+  <div class="tabs"><button class="btn sm" id="tb1">Классический</button><button class="btn sm ghost" id="tb2">Зимний ❄</button></div>
+  <p class="note">Вид стола виден только вам. Ледяные искры и морозный след видят оба игрока, если зимний стол выбран у кого-то из вас.</p>
   <button class="btn ghost" id="sback2">Назад</button>
 </div></div>
 
@@ -176,7 +182,7 @@ const canAct = () => ready && S && S.turn === me && !sim && !pending && S.win ==
 function launch(m) {
   play('cue', m.p / 100);
   const c = balls[0]; c.x = m.cue[0]; c.y = m.cue[1];
-  const v = m.p / 100 * 1600; c.vx = Math.cos(m.a) * v; c.vy = Math.sin(m.a) * v;
+  const v = m.p / 100 * 1600; c.vx = Math.cos(m.a) * v; c.vy = Math.sin(m.a) * v; spark(c.x, c.y, 6, 140);
   const g = S.g[S.turn];
   sim = { first: null, potted: [], cleared: g ? !balls.some((b, i) => b.on && i > 0 && i != 8 && grp(i) == g) : false };
   S.hand = false; placed = true; ui();
@@ -194,7 +200,7 @@ function step() {
     b.x += b.vx * dt; b.y += b.vy * dt;
     const s = Math.hypot(b.vx, b.vy);
     if (s > 0) { let n = s * Math.exp(-1.1 * dt) - 40 * dt; if (n < 8) n = 0; b.vx *= n / s; b.vy *= n / s; }
-    for (const [px, py, pr] of POCK) if (Math.hypot(b.x - px, b.y - py) < pr) { b.on = false; b.vx = b.vy = 0; sim.potted.push(i); play('pocket', .6); return; }
+    for (const [px, py, pr] of POCK) if (Math.hypot(b.x - px, b.y - py) < pr) { b.on = false; b.vx = b.vy = 0; sim.potted.push(i); play('pocket', .6); spark(b.x, b.y, 14, 200); ring(b.x, b.y); return; }
     if (b.x < M + R) { b.x = M + R; b.vx = Math.abs(b.vx) * .8; rail(b.vx); }
     if (b.x > W - M - R) { b.x = W - M - R; b.vx = -Math.abs(b.vx) * .8; rail(b.vx); }
     if (b.y < M + R) { b.y = M + R; b.vy = Math.abs(b.vy) * .8; rail(b.vy); }
@@ -209,7 +215,7 @@ function step() {
       const nx = dx / d, ny = dy / d, o = (2 * R - d) / 2;
       a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o;
       const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-      if (rv > 0) { const k = rv * .97; a.vx -= k * nx; a.vy -= k * ny; b.vx += k * nx; b.vy += k * ny; if (rv > 25) play('ball', rv / 700); }
+      if (rv > 0) { const k = rv * .97; a.vx -= k * nx; a.vy -= k * ny; b.vx += k * nx; b.vy += k * ny; if (rv > 25) { play('ball', rv / 700); spark(a.x + nx * R, a.y + ny * R, Math.min(12, 3 + (rv / 60 | 0)), 120 + rv * .25); } }
       if (i === 0 && sim.first == null) sim.first = j;
     }
   }
@@ -316,10 +322,8 @@ function draw() {
     const tx = (cw - W * s) / 2, ty = (ch - H * s) / 2;
     cx.translate(tx, ty); cx.scale(s, s); toL = (x, y) => [(x - tx) / s, (y - ty) / s];
   }
-  const css = getComputedStyle(document.documentElement);
-  cx.fillStyle = css.getPropertyValue('--rail'); cx.beginPath(); cx.roundRect(0, 0, W, H, 18); cx.fill();
-  cx.fillStyle = css.getPropertyValue('--felt'); cx.beginPath(); cx.roundRect(M, M, W - 2 * M, H - 2 * M, 4); cx.fill();
-  cx.fillStyle = '#14181F'; POCK.forEach(([x, y, r]) => { cx.beginPath(); cx.arc(x, y, r - 5, 0, 7); cx.fill(); });
+  drawTable(cx, table);
+  drawTrail();
   balls.forEach((b, i) => { if (b.on && i) drawBall(b, i); });
   const c = balls[0];
   if (c.on) {
@@ -333,12 +337,13 @@ function draw() {
     }
     drawBall(c, 0);
   }
+  drawSparks();
 }
 let last = 0, acc = 0;
 function frame(t) {
   const d = Math.min(.05, (t - last) / 1000 || 0); last = t;
   if (sim) { acc += d; while (acc >= 1 / 120) { acc -= 1 / 120; step(); if (!moving()) { finish(); break; } } }
-  tick(d); draw(); requestAnimationFrame(frame);
+  tick(d); fxStep(d); draw(); requestAnimationFrame(frame);
 }
 function size() {
   const r = $('#stage').getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
@@ -375,8 +380,10 @@ function on(m) {
     if (!S) { fresh(m.first); if (m.snap) apply(m.snap); }
     else if (m.snap && !sim) apply(m.snap);
     if (ready && m.toss && !coin) coinChoose(m.toss.caller);
+    out({ t: 'table', v: table });
     ui();
-  } else if (m.t === 'emo') showEmo('op', m.e);
+  } else if (m.t === 'otable') oppTable = m.v === 'winter' ? 'winter' : 'classic';
+  else if (m.t === 'emo') showEmo('op', m.e);
   else if (m.t === 'toss') { fresh(0); coinChoose(m.caller); }
   else if (m.t === 'tossres') tossRes(m);
   else if (m.t === 'shot') launch(m);
@@ -444,7 +451,7 @@ $('#sback2').onclick = () => { show('#set', false); show(rulesBack); };
 function exitRoom() {
   out({ t: 'leave' }); const w = ws; room = null; try { w.close(); } catch (e) {}
   S = null; sim = null; ready = false; pending = false; oppOnline = true; oppGone = false; endTitle = endNote = '';
-  coin = null; ['#pm', '#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
+  coin = null; oppTable = 'classic'; ['#pm', '#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
   $('#tm').textContent = '30'; $('#copy').textContent = 'Скопировать ссылку'; show('#menu');
 }
 $('#leave').onclick = () => {
@@ -528,6 +535,96 @@ document.querySelectorAll('#emp button').forEach(b => b.onclick = () => {
   emoAt = Date.now() + EMO_CD; $('#emp').classList.remove('show'); emoTick(); emoTimer = setInterval(emoTick, 250);
 });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#emp,#emb')) $('#emp').classList.remove('show'); });
+
+/* ---------- столы и эффекты ---------- */
+let table = 'classic', oppTable = 'classic', trail = [], sparks = [];
+try { if (localStorage.getItem('table') === 'winter') table = 'winter'; } catch (e) {}
+const fxOn = () => table === 'winter' || oppTable === 'winter';
+/*TABLE_START*/
+const FROST = [], SNOW = [];
+(function () {
+  let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  while (FROST.length < 150) {
+    const x = rnd() * W, y = rnd() * H;
+    if ((x > M - 2 && x < W - M + 2 && y > M - 2 && y < H - M + 2) || x < 10 || x > W - 10 || y < 10 || y > H - 10) continue;
+    FROST.push([x, y, .6 + rnd() * 1.5]);
+  }
+  [100, 200, 300, 500, 600, 700].forEach(x => SNOW.push([x, 14], [x, H - 14]));
+  [100, 200, 300].forEach(y => SNOW.push([14, y], [W - 14, y]));
+})();
+function flake(c, x, y, r) {
+  c.save(); c.translate(x, y); c.strokeStyle = '#8FB5CB'; c.lineWidth = 1.5; c.lineCap = 'round'; c.beginPath();
+  for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3, dx = Math.cos(a) * r, dy = Math.sin(a) * r; c.moveTo(-dx, -dy); c.lineTo(dx, dy); }
+  c.stroke(); c.restore();
+}
+function drawTable(c, kind) {
+  const css = getComputedStyle(document.documentElement), felt = css.getPropertyValue('--felt');
+  if (kind === 'winter') {
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#D6E5EE'); g.addColorStop(1, '#B9D0DE');
+    c.fillStyle = g; c.beginPath(); c.roundRect(0, 0, W, H, 18); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.8)'; FROST.forEach(([x, y, r]) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); });
+    c.strokeStyle = 'rgba(120,165,190,.6)'; c.lineWidth = 2; c.beginPath(); c.roundRect(1, 1, W - 2, H - 2, 18); c.stroke();
+    c.fillStyle = felt; c.beginPath(); c.roundRect(M, M, W - 2 * M, H - 2 * M, 4); c.fill();
+    c.strokeStyle = 'rgba(235,246,252,.85)'; c.lineWidth = 3; c.stroke();
+    SNOW.forEach(([x, y]) => flake(c, x, y, 7));
+    POCK.forEach(([x, y, r]) => {
+      const pg = c.createRadialGradient(x, y, 2, x, y, r - 3); pg.addColorStop(0, '#9DC1D6'); pg.addColorStop(1, '#E8F3F8');
+      c.fillStyle = pg; c.beginPath(); c.arc(x, y, r - 3, 0, 7); c.fill(); c.strokeStyle = '#7FA9C2'; c.lineWidth = 2.5; c.stroke();
+    });
+  } else {
+    c.fillStyle = css.getPropertyValue('--rail'); c.beginPath(); c.roundRect(0, 0, W, H, 18); c.fill();
+    c.fillStyle = felt; c.beginPath(); c.roundRect(M, M, W - 2 * M, H - 2 * M, 4); c.fill();
+    c.fillStyle = '#14181F'; POCK.forEach(([x, y, r]) => { c.beginPath(); c.arc(x, y, r - 5, 0, 7); c.fill(); });
+  }
+}
+/*TABLE_END*/
+function star(x, y, r) {
+  cx.beginPath(); cx.moveTo(x, y - r); cx.lineTo(x + r * .25, y - r * .25); cx.lineTo(x + r, y); cx.lineTo(x + r * .25, y + r * .25);
+  cx.lineTo(x, y + r); cx.lineTo(x - r * .25, y + r * .25); cx.lineTo(x - r, y); cx.lineTo(x - r * .25, y - r * .25); cx.closePath(); cx.fill();
+}
+function spark(x, y, n, speed) {
+  if (!fxOn()) return;
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = speed * (.4 + Math.random() * .8); sparks.push({ k: 's', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: .45 + Math.random() * .3, max: .75 }); }
+}
+const ring = (x, y) => { if (fxOn()) sparks.push({ k: 'r', x, y, life: .5, max: .5 }); };
+function fxStep(d) {
+  if (fxOn() && sim) balls.forEach(b => {
+    if (!b.on || trail.length > 700) return; const sp = Math.hypot(b.vx, b.vy);
+    if (sp > 70) trail.push({ x: b.x, y: b.y, life: .55, max: .55, r: R * (.45 + Math.min(.4, sp / 1500)), t: Math.random() < .12 });
+  });
+  const k = Math.pow(.04, d);
+  trail = trail.filter(p => (p.life -= d) > 0);
+  sparks = sparks.filter(p => { p.life -= d; if (p.k === 's') { p.x += p.vx * d; p.y += p.vy * d; p.vx *= k; p.vy *= k; } return p.life > 0; });
+}
+function drawTrail() {
+  trail.forEach(p => {
+    const a = p.life / p.max;
+    cx.globalAlpha = a * .45; cx.fillStyle = '#CFE9F7'; cx.beginPath(); cx.arc(p.x, p.y, p.r * (.4 + .6 * a), 0, 7); cx.fill();
+    if (p.t) { cx.globalAlpha = a; cx.fillStyle = '#fff'; star(p.x, p.y, 1 + 3.2 * a); }
+  });
+  cx.globalAlpha = 1;
+}
+function drawSparks() {
+  sparks.forEach(p => {
+    const a = Math.max(0, p.life / p.max);
+    if (p.k === 'r') { cx.globalAlpha = a * .7; cx.strokeStyle = '#DFF1FA'; cx.lineWidth = 2; cx.beginPath(); cx.arc(p.x, p.y, 6 + (1 - a) * 26, 0, 7); cx.stroke(); }
+    else { cx.globalAlpha = a; cx.fillStyle = '#EAF7FF'; star(p.x, p.y, 2 + 3 * a); }
+  });
+  cx.globalAlpha = 1;
+}
+function renderPreview() {
+  const c = $('#tp').getContext('2d'), k = 600 / W;
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 600, 300); c.setTransform(k, 0, 0, k, 0, 0);
+  drawTable(c, table);
+  [[320, 210, '#F2B705'], [352, 192, '#D93A3A'], [352, 228, '#2F6FDE'], [200, 210, '#fff']].forEach(([x, y, col]) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, R, 0, 7); c.fill(); });
+}
+function setTable(v) {
+  table = v; try { localStorage.setItem('table', v); } catch (e) {}
+  $('#tb1').classList.toggle('ghost', v !== 'classic'); $('#tb2').classList.toggle('ghost', v !== 'winter');
+  renderPreview(); out({ t: 'table', v });
+}
+$('#tb1').onclick = () => setTable('classic'); $('#tb2').onclick = () => setTable('winter');
+$('#tb1').classList.toggle('ghost', table !== 'classic'); $('#tb2').classList.toggle('ghost', table !== 'winter'); renderPreview();
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
