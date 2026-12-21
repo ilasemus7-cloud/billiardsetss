@@ -145,6 +145,9 @@ wss.on('connection', ws => {
     else if (m.t === 'end') {
       room.snap = m.snap; send(other && other.ws, m);
       if (m.snap.win != null && !room.done) { room.done = true; room.lastWin = m.snap.win; record(room, m.snap.win); }
+    } else if (m.t === 'table') {
+      if (m.v !== 'classic' && m.v !== 'winter') return;
+      send(other && other.ws, { t: 'otable', v: m.v });
     } else if (m.t === 'emo') {
       const pl = room.p[me], now = Date.now();
       if (!Number.isInteger(m.e) || m.e < 0 || m.e > 3 || now - (pl.lastEmo || 0) < 4500) return;
