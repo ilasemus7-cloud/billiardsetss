@@ -126,7 +126,7 @@ wss.on('connection', ws => {
       const sorted = Object.entries(stats).map(([id, x]) => row(id, x)).sort(by).map((x, i) => ({ ...x, rank: i + 1 }));
       const all = sorted.slice(0, 30), meRow = sorted.find(x => x.me);
       if (meRow && meRow.rank > 30) all.push(meRow);
-      return send(ws, { t: 'stats', friends, all });
+      return send(ws, { t: 'stats', friends, all, me: meRow || { name: u.name, w: 0, l: 0, pts: 0, rank: null } });
     }
     if (m.t === 'join') {
       const user = auth(m.init); if (!user) return send(ws, { t: 'err' });
@@ -190,7 +190,18 @@ const BASE = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').r
 const SECRET = crypto.createHash('sha256').update(TOKEN).digest('hex').slice(0, 32);
 const tgApi = (method, body) => fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => ({}));
 const newRoom = () => Math.random().toString(36).slice(2, 8);
-const inviteKb = () => ({ inline_keyboard: [[{ text: 'Играть', url: `https://t.me/${BOT}/${APPN}?startapp=${newRoom()}` }], [{ text: 'Разбудить сервер', callback_data: 'wake' }]] });
+const inviteKb = text => ({ inline_keyboard: [[{ text: text || 'Играть с другом', url: `https://t.me/${BOT}/${APPN}?startapp=${newRoom()}` }]] });
+const escHtml = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Стартовое меню: баннер, подпись и кнопка «Играть с другом» (file_id баннера запоминаем, чтобы дальше слать мгновенно)
+let bannerId = '';
+async function sendStart(chat, caption, plain, btn) {
+  const kb = inviteKb(btn);
+  if (!plain && (bannerId || BASE)) {
+    const r = await tgApi('sendPhoto', { chat_id: chat, photo: bannerId || BASE + '/invite.jpg', caption, parse_mode: 'HTML', reply_markup: kb });
+    if (r.ok) { if (!bannerId) bannerId = r.result.photo[r.result.photo.length - 1].file_id; return; }
+  }
+  tgApi('sendMessage', { chat_id: chat, text: caption.replace(/<[^>]+>/g, ''), reply_markup: kb });
+}
 
 const say = (chat, text) => tgApi('sendMessage', { chat_id: chat, text });
 async function adminCmd(cmd, msg) {
@@ -238,10 +249,10 @@ async function onUpdate(u) {
   if (await adminCmd(c[1], msg)) return;
   if (!['start', 'play', 'wake'].includes(c[1])) return;
   const group = msg.chat.type !== 'private';
-  const text = c[1] === 'wake' ? 'Сервер проснулся и готов. Нажмите «Играть».'
-    : group ? `${msg.from.first_name} зовёт сыграть в бильярд. Играют первые двое, кто нажмёт «Играть».`
-    : 'Бильярд на двоих. Нажмите «Играть», затем отправьте приглашение другу.';
-  tgApi('sendMessage', { chat_id: msg.chat.id, text, reply_markup: inviteKb() });
+  if (c[1] === 'wake') return sendStart(msg.chat.id, 'Сервер проснулся и готов. Нажмите «Играть».', true);
+  sendStart(msg.chat.id, group
+    ? `🎱 <b>${escHtml(msg.from.first_name)}</b> зовёт сыграть в бильярд!\nИграют первые двое, кто нажмёт «Играть».`
+    : '🎱 <b>Бильярд на двоих</b>\nАмериканский пул прямо в Telegram. Нажмите «Играть» и отправьте приглашение другу.', false, group ? 'Играть' : 'Играть с другом');
 }
 
 // Запасной режим для запуска на компьютере (без публичного адреса)
