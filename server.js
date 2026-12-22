@@ -148,7 +148,8 @@ wss.on('connection', ws => {
     } else if (m.t === 'aim') {
       if (!Number.isFinite(m.a) || !Number.isFinite(m.p)) return;
       const c = Array.isArray(m.c) && m.c.length === 2 && m.c.every(Number.isFinite) ? m.c : null;
-      send(other && other.ws, { t: 'aim', a: m.a, p: Math.max(0, Math.min(100, m.p)), c });
+      const sp = Array.isArray(m.sp) && m.sp.length === 2 && m.sp.every(Number.isFinite) ? m.sp.map(v => Math.max(-1, Math.min(1, v))) : null;
+      send(other && other.ws, { t: 'aim', a: m.a, p: Math.max(0, Math.min(100, m.p)), c, sp });
     } else if (m.t === 'table') {
       if (m.v !== 'classic' && m.v !== 'winter') return;
       send(other && other.ws, { t: 'otable', v: m.v });
