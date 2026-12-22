@@ -62,6 +62,11 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 #bm{left:8px;bottom:8px}#bo{right:8px;top:8px}
 .ov{align-items:flex-start}
 .ov .card{margin:auto}
+#emp{grid-template-columns:repeat(5,52px)}
+#emp.show{display:grid}
+#emp button img{width:42px;height:42px;object-fit:contain;pointer-events:none}
+.bub.stk img{width:120px;height:120px;object-fit:contain}
+.bub.long.go{animation-duration:4.4s}
 </style>
 </head>
 <body>
@@ -76,7 +81,7 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
   <div id="hint"></div>
   <div class="bot">
     <div id="ctl" class="off"><input id="pw" type="range" min="10" max="100" value="60" aria-label="Сила удара"><button class="btn acc" id="hit">Удар</button></div>
-    <div id="emp"><button data-e="0">😄</button><button data-e="1">🧴</button><button data-e="2">😎</button><button data-e="3">🥺</button></div>
+    <div id="emp"></div>
     <button id="emb" aria-label="Эмоции">😄</button>
   </div>
 </div>
@@ -174,13 +179,14 @@ const snap = () => ({ b: balls.map(b => [+b.x.toFixed(2), +b.y.toFixed(2), b.on 
 function apply(s) {
   s.b.forEach((v, i) => Object.assign(balls[i], { x: v[0], y: v[1], on: !!v[2], vx: 0, vy: 0 }));
   S = { turn: s.turn, g: s.g, hand: s.hand, win: s.win, msg: s.msg };
-  sim = null; pending = false; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui();
+  sim = null; pending = false; oppAim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); setTimeout(() => sendAim(true), 60);
 }
 const out = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 const canAct = () => ready && S && S.turn === me && !sim && !pending && S.win == null && placed && !coin;
 
 function launch(m) {
   play('cue', m.p / 100);
+  oppAim = null; strike = { x: m.cue[0], y: m.cue[1], a: m.a, p: m.p / 100 * 34, t: performance.now() };
   const c = balls[0]; c.x = m.cue[0]; c.y = m.cue[1];
   const v = m.p / 100 * 1600; c.vx = Math.cos(m.a) * v; c.vy = Math.sin(m.a) * v; spark(c.x, c.y, 6, 140);
   const g = S.g[S.turn];
@@ -240,7 +246,7 @@ function evaluate() {
   if (!balls[0].on) balls[0] = { x: 200, y: H / 2, vx: 0, vy: 0, on: true };
 }
 function finish() {
-  if (S.turn === me) { evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); }
+  if (S.turn === me) { evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); setTimeout(() => sendAim(true), 60); }
   else { sim = null; pending = true; }
 }
 
@@ -332,9 +338,10 @@ function draw() {
       cx.strokeStyle = 'rgba(255,255,255,.55)'; cx.lineWidth = 1.5; cx.setLineDash([5, 6]);
       cx.beginPath(); cx.moveTo(c.x, c.y); cx.lineTo(c.x + dx * t, c.y + dy * t); cx.stroke(); cx.setLineDash([]);
       cx.beginPath(); cx.arc(c.x + dx * t, c.y + dy * t, R, 0, 7); cx.stroke();
-      cx.strokeStyle = '#C9A66B'; cx.lineWidth = 5; cx.lineCap = 'round';
-      cx.beginPath(); cx.moveTo(c.x - dx * (R + 5 + pull), c.y - dy * (R + 5 + pull)); cx.lineTo(c.x - dx * (R + 190 + pull), c.y - dy * (R + 190 + pull)); cx.stroke();
+      drawCue(c, angle, pull);
     }
+    drawOppCue(c);
+    drawStrike();
     drawBall(c, 0);
   }
   drawSparks();
@@ -359,10 +366,11 @@ function pt(e) {
     const nx = Math.min(W - M - R, Math.max(M + R, x)), ny = Math.min(H - M - R, Math.max(M + R, y));
     if (!balls.some((b, i) => i && b.on && Math.hypot(b.x - nx, b.y - ny) < 2 * R)) { c.x = nx; c.y = ny; }
   } else angle = Math.atan2(y - c.y, x - c.x);
+  sendAim();
 }
 cv.addEventListener('pointerdown', e => { dragging = true; cv.setPointerCapture(e.pointerId); pt(e); });
 cv.addEventListener('pointermove', e => dragging && pt(e));
-cv.addEventListener('pointerup', () => { dragging = false; if (S && S.hand && !placed && S.turn === me && !sim) { placed = true; ui(); } });
+cv.addEventListener('pointerup', () => { dragging = false; sendAim(true); if (S && S.hand && !placed && S.turn === me && !sim) { placed = true; ui(); } });
 $('#hit').onclick = shoot;
 
 /* ---------- сеть ---------- */
@@ -382,7 +390,8 @@ function on(m) {
     if (ready && m.toss && !coin) coinChoose(m.toss.caller);
     out({ t: 'table', v: table });
     ui();
-  } else if (m.t === 'otable') oppTable = m.v === 'winter' ? 'winter' : 'classic';
+  } else if (m.t === 'aim') onAim(m);
+  else if (m.t === 'otable') oppTable = m.v === 'winter' ? 'winter' : 'classic';
   else if (m.t === 'emo') showEmo('op', m.e);
   else if (m.t === 'toss') { fresh(0); coinChoose(m.caller); }
   else if (m.t === 'tossres') tossRes(m);
@@ -517,24 +526,75 @@ function tossRes(m) {
   setTimeout(() => { if (!coin) return; coin = null; show('#coin', false); if (S) { S.turn = m.first; tleft = TURN_MS; ui(); } }, 3700);
 }
 
-/* ---------- эмоции ---------- */
-const EM = ['😄', '🧴', '😎', '🥺'], EMO_CD = 5000; let emoAt = 0, emoTimer = null;
-function showEmo(who, e) {
-  if (!EM[e]) return; const el = $(who === 'me' ? '#bm' : '#bo');
-  el.textContent = EM[e]; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+/* ---------- эмоции и стикеры ---------- */
+const EM = ['😄', '🧴', '😎', '🥺',
+  { src: '/stickers/s1.webp' }, { src: '/stickers/s2.webp' }, { src: '/stickers/s3.webp' }, { src: '/stickers/s4.webp' }, { src: '/stickers/s5.webp' },
+  { src: '/stickers/dance.webp', long: true }];
+const EMO_CD = 5000; let emoAt = 0, emoTimer = null, panelBuilt = false;
+function emoNode(e) {
+  if (typeof e === 'string') { const sp = document.createElement('span'); sp.textContent = e; return sp; }
+  const im = new Image(); im.src = e.src; im.alt = ''; im.draggable = false; return im;
+}
+function showEmo(who, idx) {
+  const e = EM[idx]; if (!e) return; const el = $(who === 'me' ? '#bm' : '#bo');
+  el.className = 'bub' + (typeof e === 'string' ? '' : ' stk') + (e.long ? ' long' : '');
+  el.replaceChildren(emoNode(e)); void el.offsetWidth; el.classList.add('go');
 }
 function emoTick() {
   const left = emoAt - Date.now(), b = $('#emb');
   if (left <= 0) { b.classList.remove('cd'); b.textContent = '😄'; clearInterval(emoTimer); emoTimer = null; return; }
   b.classList.add('cd'); b.textContent = Math.ceil(left / 1000);
 }
-$('#emb').onclick = () => { if (Date.now() < emoAt) return; $('#emp').classList.toggle('show'); };
-document.querySelectorAll('#emp button').forEach(b => b.onclick = () => {
-  if (Date.now() < emoAt || !ready) return;
-  const i = +b.dataset.e; out({ t: 'emo', e: i }); showEmo('me', i);
-  emoAt = Date.now() + EMO_CD; $('#emp').classList.remove('show'); emoTick(); emoTimer = setInterval(emoTick, 250);
-});
+function buildPanel() {
+  if (panelBuilt) return; panelBuilt = true;
+  EM.forEach((e, i) => {
+    const b = document.createElement('button'); b.append(emoNode(e));
+    b.onclick = () => {
+      if (Date.now() < emoAt || !ready) return;
+      out({ t: 'emo', e: i }); showEmo('me', i);
+      emoAt = Date.now() + EMO_CD; $('#emp').classList.remove('show'); emoTick(); emoTimer = setInterval(emoTick, 250);
+    };
+    $('#emp').append(b);
+  });
+}
+$('#emb').onclick = () => { if (Date.now() < emoAt) return; buildPanel(); $('#emp').classList.toggle('show'); };
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#emp,#emb')) $('#emp').classList.remove('show'); });
+setTimeout(() => EM.forEach(e => { if (typeof e !== 'string') new Image().src = e.src; }), 3000);
+
+/* ---------- кий: свой, соперника и удар ---------- */
+let oppAim = null, oa = 0, op = 60, strike = null, lastAim = 0;
+function drawCue(c, a, pull, al) {
+  const dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, d0 = R + 5 + pull, L = 200;
+  const tx = c.x - dx * d0, ty = c.y - dy * d0, bx = c.x - dx * (d0 + L), by = c.y - dy * (d0 + L);
+  cx.save(); cx.globalAlpha = al == null ? 1 : al;
+  const g = cx.createLinearGradient(tx, ty, bx, by); g.addColorStop(0, '#EAD7AE'); g.addColorStop(.5, '#C9A66B'); g.addColorStop(1, '#5B4125');
+  cx.fillStyle = g; cx.beginPath();
+  cx.moveTo(tx + nx * 1.7, ty + ny * 1.7); cx.lineTo(bx + nx * 3.8, by + ny * 3.8); cx.lineTo(bx - nx * 3.8, by - ny * 3.8); cx.lineTo(tx - nx * 1.7, ty - ny * 1.7); cx.closePath(); cx.fill();
+  cx.strokeStyle = '#6FA8C9'; cx.lineWidth = 3.6; cx.lineCap = 'butt'; cx.beginPath(); cx.moveTo(tx, ty); cx.lineTo(tx - dx * 5, ty - dy * 5); cx.stroke();
+  cx.restore();
+}
+function drawOppCue(c) {
+  if (!oppAim || !S || S.turn === me || sim || pending || S.win != null || coin || !ready) return;
+  let d = oppAim.a - oa; d = Math.atan2(Math.sin(d), Math.cos(d)); oa += d * .35; op += (oppAim.p - op) * .3;
+  drawCue(c, oa, op / 100 * 34, .95);
+}
+function drawStrike() {
+  if (!strike) return; const t = performance.now() - strike.t;
+  if (t > 170) { strike = null; return; }
+  drawCue({ x: strike.x, y: strike.y }, strike.a, strike.p * Math.max(0, 1 - t / 120), 1 - t / 200);
+}
+function sendAim(force) {
+  if (!(S && S.turn === me && !sim && !pending && ready && S.win == null && !coin)) return;
+  const t = performance.now(); if (!force && t - lastAim < 60) return; lastAim = t;
+  out({ t: 'aim', a: +angle.toFixed(4), p: +$('#pw').value, c: [+balls[0].x.toFixed(1), +balls[0].y.toFixed(1)] });
+}
+function onAim(m) {
+  if (!S || S.turn === me || sim || pending || S.win != null || coin) return;
+  if (!oppAim) { oa = m.a; op = m.p; }
+  oppAim = { a: m.a, p: m.p };
+  if (S.hand && m.c) { balls[0].x = m.c[0]; balls[0].y = m.c[1]; }
+}
+$('#pw').addEventListener('input', () => sendAim());
 
 /* ---------- столы и эффекты ---------- */
 let table = 'classic', oppTable = 'classic', trail = [], sparks = [];
