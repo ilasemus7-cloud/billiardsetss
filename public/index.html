@@ -67,6 +67,14 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 #emp button img{width:42px;height:42px;object-fit:contain;pointer-events:none}
 .bub.stk img{width:120px;height:120px;object-fit:contain}
 .bub.long.go{animation-duration:4.4s}
+#ctl{gap:10px}
+#spc{width:52px;height:52px;flex:none;touch-action:none;cursor:pointer}
+.mid{flex:1;min-width:0;display:flex;flex-direction:column}
+#spl{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mid input{flex:none;width:100%;height:28px}
+.sg{display:flex;gap:12px;align-items:center;text-align:left}
+.sg b{display:block;font-size:14px}
+.sg span{font-size:13px;color:var(--mute)}
 </style>
 </head>
 <body>
@@ -80,7 +88,7 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
   <div id="stage"><canvas id="cv"></canvas><div class="bub" id="bm"></div><div class="bub" id="bo"></div></div>
   <div id="hint"></div>
   <div class="bot">
-    <div id="ctl" class="off"><input id="pw" type="range" min="10" max="100" value="60" aria-label="Сила удара"><button class="btn acc" id="hit">Удар</button></div>
+    <div id="ctl" class="off"><canvas id="spc" width="104" height="104" aria-label="Подкрутка"></canvas><div class="mid"><span id="spl">Центр: клапштос</span><input id="pw" type="range" min="10" max="100" value="60" aria-label="Сила удара"></div><button class="btn acc" id="hit">Удар</button></div>
     <div id="emp"></div>
     <button id="emb" aria-label="Эмоции">😄</button>
   </div>
@@ -150,6 +158,9 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
   <p>Забили свой шар без фола — ходите снова. Иначе ход переходит сопернику.</p>
   <p>Фол: биток в лузе, нет касания, первым задет чужой шар. Соперник ставит биток куда угодно.</p>
   <p>Чёрный шар раньше времени или с фолом — поражение. На удар даётся 30 секунд.</p>
+  <p><b>Подкрутка шара</b></p>
+  <p class="note">Коснитесь точки на кружке слева от ползунка силы: так вы выбираете, в какую часть битка ударить. После удара точка возвращается в центр.</p>
+  <div id="spg" style="display:flex;flex-direction:column;gap:12px"></div>
   <button class="btn ghost" id="rback">Назад</button>
 </div></div>
 
@@ -159,7 +170,7 @@ const $ = s => document.querySelector(s);
 const W = 800, H = 400, R = 10, M = 28;
 const POCK = [[M,M,22],[W/2,M-4,25],[W-M,M,22],[M,H-M,22],[W/2,H-M+4,25],[W-M,H-M,22]];
 const COL = ['#fff','#F2B705','#2F6FDE','#D93A3A','#6B3FA0','#F28A1B','#2E9E5B','#8C2F39','#14181F'];
-const TURN_MS = 30000;
+const TURN_MS = 30000, KF = 300;
 const cv = $('#cv'), cx = cv.getContext('2d');
 let balls = [], S = null, sim = null, me = 0, names = ['', ''], ws, room, cfg = {};
 let placed = true, angle = 0, tleft = TURN_MS, coin = null, pending = false, dragging = false, ready = false, oppOnline = true, oppGone = false, endTitle = "", endNote = "", rulesBack = "#menu", armed = false, cw = 0, ch = 0, dpr = 1, toL = (x, y) => [x, y];
@@ -168,7 +179,7 @@ const show = (id, on = true) => $(id).classList.toggle('show', on);
 
 /* ---------- игра ---------- */
 function fresh(first) {
-  balls = [{ x: 200, y: H / 2, vx: 0, vy: 0, on: true }];
+  balls = [{ x: 200, y: H / 2, vx: 0, vy: 0, wx: 0, wy: 0, z: 0, on: true }];
   [[1],[9,2],[3,8,10],[11,4,12,5],[6,13,7,14,15]].forEach((r, k) => r.forEach((n, i) => {
     balls[n] = { x: 560 + k * R * 1.75, y: H / 2 + (i - k / 2) * (2 * R + .5), vx: 0, vy: 0, on: true };
   }));
@@ -177,7 +188,7 @@ function fresh(first) {
 }
 const snap = () => ({ b: balls.map(b => [+b.x.toFixed(2), +b.y.toFixed(2), b.on ? 1 : 0]), turn: S.turn, g: S.g, hand: S.hand, win: S.win, msg: S.msg });
 function apply(s) {
-  s.b.forEach((v, i) => Object.assign(balls[i], { x: v[0], y: v[1], on: !!v[2], vx: 0, vy: 0 }));
+  s.b.forEach((v, i) => Object.assign(balls[i], { x: v[0], y: v[1], on: !!v[2], vx: 0, vy: 0, wx: 0, wy: 0, z: 0 }));
   S = { turn: s.turn, g: s.g, hand: s.hand, win: s.win, msg: s.msg };
   sim = null; pending = false; oppAim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); setTimeout(() => sendAim(true), 60);
 }
@@ -186,31 +197,55 @@ const canAct = () => ready && S && S.turn === me && !sim && !pending && S.win ==
 
 function launch(m) {
   play('cue', m.p / 100);
-  oppAim = null; strike = { x: m.cue[0], y: m.cue[1], a: m.a, p: m.p / 100 * 34, t: performance.now() };
+  oppAim = null; strike = { x: m.cue[0], y: m.cue[1], a: m.a, p: m.p / 100 * 34, o: (Array.isArray(m.sp) && Number.isFinite(m.sp[0]) ? Math.max(-1, Math.min(1, m.sp[0])) : 0) * 7, t: performance.now() };
   const c = balls[0]; c.x = m.cue[0]; c.y = m.cue[1];
-  const v = m.p / 100 * 1600; c.vx = Math.cos(m.a) * v; c.vy = Math.sin(m.a) * v; spark(c.x, c.y, 6, 140);
+  initSpin(c, m.a, m.p / 100 * 2150, m.sp); spark(c.x, c.y, 6, 140);
   const g = S.g[S.turn];
   sim = { first: null, potted: [], cleared: g ? !balls.some((b, i) => b.on && i > 0 && i != 8 && grp(i) == g) : false };
   S.hand = false; placed = true; ui();
 }
 function shoot() {
   if (!canAct()) return;
-  const m = { t: 'shot', cue: [balls[0].x, balls[0].y], a: angle, p: +$('#pw').value };
-  out(m); launch(m); tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred('medium');
+  const m = { t: 'shot', cue: [balls[0].x, balls[0].y], a: angle, p: +$('#pw').value, sp: spin.slice() };
+  out(m); launch(m); setSpin(0, 0, true); tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred('medium');
 }
 
+function dragBall(b, dt, soft) {
+  const sp = Math.hypot(b.vx, b.vy);
+  if (sp > 0) { let n = sp * Math.exp(-1.1 * dt) - (soft ? 0 : 40 * dt); if (!soft && n < 8) n = 0; b.vx *= n / sp; b.vy *= n / sp; }
+}
+// удар по борту: боковое вращение меняет угол отскока, верх/низ-вращение сгорает
+function cushion(b, nx, ny, vn) {
+  const tx = -ny, ty = nx, slip = b.vx * tx + b.vy * ty + b.z;
+  const dv = -Math.sign(slip) * Math.min(Math.abs(slip) * .3, .27 * vn);
+  b.vx += dv * tx; b.vy += dv * ty; b.z += 2.5 * dv;
+  if (nx) b.wx = b.vx; else b.wy = b.vy;
+}
+// подкрутка: sp = [вправо/влево, накат/оттяжка] от -1 до 1
+function initSpin(c, a, v, sp) {
+  const cl = q => Number.isFinite(q) ? Math.max(-1, Math.min(1, q)) : 0;
+  const sx = cl(sp && sp[0]), sy = cl(sp && sp[1]), ux = Math.cos(a), uy = Math.sin(a), w = 2.5 * sy * .5 * v;
+  c.vx = ux * v; c.vy = uy * v; c.wx = ux * w; c.wy = uy * w; c.z = -2.5 * sx * .5 * v;
+}
 function step() {
   const dt = 1 / 120;
   balls.forEach((b, i) => {
     if (!b.on) return;
     b.x += b.vx * dt; b.y += b.vy * dt;
-    const s = Math.hypot(b.vx, b.vy);
-    if (s > 0) { let n = s * Math.exp(-1.1 * dt) - 40 * dt; if (n < 8) n = 0; b.vx *= n / s; b.vy *= n / s; }
+    if (i === 0) {   // биток: скольжение превращается в качение, поэтому работают накат и оттяжка
+      const sx = b.vx - b.wx, sy = b.vy - b.wy, sm = Math.hypot(sx, sy);
+      if (sm > 10) {
+        const dm = Math.min(sm, 3.5 * KF * dt) / 3.5, ux = sx / sm, uy = sy / sm;
+        b.vx -= ux * dm; b.vy -= uy * dm; b.wx += 2.5 * ux * dm; b.wy += 2.5 * uy * dm;
+        dragBall(b, dt, true);
+      } else { dragBall(b, dt); b.wx = b.vx; b.wy = b.vy; }
+      b.z *= Math.exp(-.5 * dt);
+    } else dragBall(b, dt);
     for (const [px, py, pr] of POCK) if (Math.hypot(b.x - px, b.y - py) < pr) { b.on = false; b.vx = b.vy = 0; sim.potted.push(i); play('pocket', .6); spark(b.x, b.y, 14, 200); ring(b.x, b.y); return; }
-    if (b.x < M + R) { b.x = M + R; b.vx = Math.abs(b.vx) * .8; rail(b.vx); }
-    if (b.x > W - M - R) { b.x = W - M - R; b.vx = -Math.abs(b.vx) * .8; rail(b.vx); }
-    if (b.y < M + R) { b.y = M + R; b.vy = Math.abs(b.vy) * .8; rail(b.vy); }
-    if (b.y > H - M - R) { b.y = H - M - R; b.vy = -Math.abs(b.vy) * .8; rail(b.vy); }
+    if (b.x < M + R) { b.x = M + R; const vn = Math.abs(b.vx); b.vx = vn * .8; rail(b.vx); if (i === 0) cushion(b, -1, 0, vn); }
+    if (b.x > W - M - R) { b.x = W - M - R; const vn = Math.abs(b.vx); b.vx = -vn * .8; rail(b.vx); if (i === 0) cushion(b, 1, 0, vn); }
+    if (b.y < M + R) { b.y = M + R; const vn = Math.abs(b.vy); b.vy = vn * .8; rail(b.vy); if (i === 0) cushion(b, 0, -1, vn); }
+    if (b.y > H - M - R) { b.y = H - M - R; const vn = Math.abs(b.vy); b.vy = -vn * .8; rail(b.vy); if (i === 0) cushion(b, 0, 1, vn); }
   });
   for (let i = 0; i < 16; i++) {
     const a = balls[i]; if (!a.on) continue;
@@ -221,12 +256,20 @@ function step() {
       const nx = dx / d, ny = dy / d, o = (2 * R - d) / 2;
       a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o;
       const rv = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-      if (rv > 0) { const k = rv * .97; a.vx -= k * nx; a.vy -= k * ny; b.vx += k * nx; b.vy += k * ny; if (rv > 25) { play('ball', rv / 700); spark(a.x + nx * R, a.y + ny * R, Math.min(12, 3 + (rv / 60 | 0)), 120 + rv * .25); } }
+      if (rv > 0) {
+        const k = rv * .97; a.vx -= k * nx; a.vy -= k * ny; b.vx += k * nx; b.vy += k * ny;
+        if (i === 0) {   // боковое вращение слегка «тащит» бьющий шар в сторону
+          const tx = -ny, ty = nx, sl = (a.vx - b.vx) * tx + (a.vy - b.vy) * ty + a.z;
+          const J = Math.sign(sl) * Math.min(Math.abs(sl) / 5, .06 * k);
+          a.vx -= J * tx; a.vy -= J * ty; b.vx += J * tx; b.vy += J * ty; a.z -= 2.5 * J;
+        }
+        if (rv > 25) { play('ball', rv / 700); spark(a.x + nx * R, a.y + ny * R, Math.min(12, 3 + (rv / 60 | 0)), 120 + rv * .25); }
+      }
       if (i === 0 && sim.first == null) sim.first = j;
     }
   }
 }
-const moving = () => balls.some(b => b.on && (b.vx || b.vy));
+const moving = () => balls.some((b, i) => b.on && (b.vx || b.vy || (i === 0 && Math.hypot(b.vx - b.wx, b.vy - b.wy) > 10)));
 
 function evaluate() {
   const m = S.turn, P = sim.potted, f = sim.first, g = S.g, myg = g[m];
@@ -243,7 +286,7 @@ function evaluate() {
     if (!(!foul && own.some(i => grp(i) == g[m]))) S.turn = 1 - m;
     S.hand = foul; S.msg = foul ? 'Фол: ' + why.toLowerCase() : assigned ? 'Группы распределены' : '';
   }
-  if (!balls[0].on) balls[0] = { x: 200, y: H / 2, vx: 0, vy: 0, on: true };
+  if (!balls[0].on) balls[0] = { x: 200, y: H / 2, vx: 0, vy: 0, wx: 0, wy: 0, z: 0, on: true };
 }
 function finish() {
   if (S.turn === me) { evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); setTimeout(() => sendAim(true), 60); }
@@ -338,7 +381,7 @@ function draw() {
       cx.strokeStyle = 'rgba(255,255,255,.55)'; cx.lineWidth = 1.5; cx.setLineDash([5, 6]);
       cx.beginPath(); cx.moveTo(c.x, c.y); cx.lineTo(c.x + dx * t, c.y + dy * t); cx.stroke(); cx.setLineDash([]);
       cx.beginPath(); cx.arc(c.x + dx * t, c.y + dy * t, R, 0, 7); cx.stroke();
-      drawCue(c, angle, pull);
+      drawCue(c, angle, pull, 1, spin[0] * 7);
     }
     drawOppCue(c);
     drawStrike();
@@ -563,9 +606,9 @@ setTimeout(() => EM.forEach(e => { if (typeof e !== 'string') new Image().src = 
 
 /* ---------- кий: свой, соперника и удар ---------- */
 let oppAim = null, oa = 0, op = 60, strike = null, lastAim = 0;
-function drawCue(c, a, pull, al) {
+function drawCue(c, a, pull, al, off) {
   const dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, d0 = R + 5 + pull, L = 200;
-  const tx = c.x - dx * d0, ty = c.y - dy * d0, bx = c.x - dx * (d0 + L), by = c.y - dy * (d0 + L);
+  const o = off || 0, tx = c.x - dx * d0 + nx * o, ty = c.y - dy * d0 + ny * o, bx = c.x - dx * (d0 + L) + nx * o, by = c.y - dy * (d0 + L) + ny * o;
   cx.save(); cx.globalAlpha = al == null ? 1 : al;
   const g = cx.createLinearGradient(tx, ty, bx, by); g.addColorStop(0, '#EAD7AE'); g.addColorStop(.5, '#C9A66B'); g.addColorStop(1, '#5B4125');
   cx.fillStyle = g; cx.beginPath();
@@ -576,22 +619,22 @@ function drawCue(c, a, pull, al) {
 function drawOppCue(c) {
   if (!oppAim || !S || S.turn === me || sim || pending || S.win != null || coin || !ready) return;
   let d = oppAim.a - oa; d = Math.atan2(Math.sin(d), Math.cos(d)); oa += d * .35; op += (oppAim.p - op) * .3;
-  drawCue(c, oa, op / 100 * 34, .95);
+  drawCue(c, oa, op / 100 * 34, .95, (oppAim.sp ? oppAim.sp[0] : 0) * 7);
 }
 function drawStrike() {
   if (!strike) return; const t = performance.now() - strike.t;
   if (t > 170) { strike = null; return; }
-  drawCue({ x: strike.x, y: strike.y }, strike.a, strike.p * Math.max(0, 1 - t / 120), 1 - t / 200);
+  drawCue({ x: strike.x, y: strike.y }, strike.a, strike.p * Math.max(0, 1 - t / 120), 1 - t / 200, strike.o);
 }
 function sendAim(force) {
   if (!(S && S.turn === me && !sim && !pending && ready && S.win == null && !coin)) return;
   const t = performance.now(); if (!force && t - lastAim < 60) return; lastAim = t;
-  out({ t: 'aim', a: +angle.toFixed(4), p: +$('#pw').value, c: [+balls[0].x.toFixed(1), +balls[0].y.toFixed(1)] });
+  out({ t: 'aim', a: +angle.toFixed(4), p: +$('#pw').value, c: [+balls[0].x.toFixed(1), +balls[0].y.toFixed(1)], sp: [+spin[0].toFixed(2), +spin[1].toFixed(2)] });
 }
 function onAim(m) {
   if (!S || S.turn === me || sim || pending || S.win != null || coin) return;
   if (!oppAim) { oa = m.a; op = m.p; }
-  oppAim = { a: m.a, p: m.p };
+  oppAim = { a: m.a, p: m.p, sp: m.sp };
   if (S.hand && m.c) { balls[0].x = m.c[0]; balls[0].y = m.c[1]; }
 }
 $('#pw').addEventListener('input', () => sendAim());
@@ -685,6 +728,35 @@ function setTable(v) {
 }
 $('#tb1').onclick = () => setTable('classic'); $('#tb2').onclick = () => setTable('winter');
 $('#tb1').classList.toggle('ghost', table !== 'classic'); $('#tb2').classList.toggle('ghost', table !== 'winter'); renderPreview();
+
+/* ---------- подкрутка: выбор точки удара и гайд ---------- */
+let spin = [0, 0], spDrag = false;
+const spc = $('#spc'), sctx = spc.getContext('2d');
+function spinName(sx, sy) {
+  const v = sy > .3 ? 'накат' : sy < -.3 ? 'оттяжка' : '', h = sx > .3 ? 'вправо' : sx < -.3 ? 'влево' : '';
+  return v || h ? [v, h].filter(Boolean).join(' + ') : 'Центр: клапштос';
+}
+function drawSpin() {
+  const w = spc.width, r = w / 2 - 4; sctx.clearRect(0, 0, w, w);
+  sctx.fillStyle = '#F1EEE6'; sctx.strokeStyle = '#9A9486'; sctx.lineWidth = 3; sctx.beginPath(); sctx.arc(w / 2, w / 2, r, 0, 7); sctx.fill(); sctx.stroke();
+  sctx.strokeStyle = '#CFC9BA'; sctx.lineWidth = 2; sctx.beginPath(); sctx.moveTo(w / 2, 10); sctx.lineTo(w / 2, w - 10); sctx.moveTo(10, w / 2); sctx.lineTo(w - 10, w / 2); sctx.stroke();
+  sctx.fillStyle = '#D93A3A'; sctx.beginPath(); sctx.arc(w / 2 + spin[0] * r * .9, w / 2 - spin[1] * r * .9, 9, 0, 7); sctx.fill();
+  $('#spl').textContent = spinName(spin[0], spin[1]);
+}
+function setSpin(x, y, quiet) { const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } spin = [x, y]; drawSpin(); if (!quiet) sendAim(); }
+function spinPt(e) { const r = spc.getBoundingClientRect(); setSpin((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)); }
+spc.addEventListener('pointerdown', e => { spDrag = true; spc.setPointerCapture(e.pointerId); spinPt(e); });
+spc.addEventListener('pointermove', e => spDrag && spinPt(e));
+spc.addEventListener('pointerup', () => { spDrag = false; sendAim(true); });
+drawSpin();
+const GUIDE = [
+  [0, 0, 'Клапштос (центр)', 'Прямой удар. После столкновения шар почти останавливается, особенно с близкого расстояния.'],
+  [0, 1, 'Накат (вперёд)', 'Бейте выше центра: после столкновения биток катится дальше вперёд за шаром.'],
+  [0, -1, 'Оттяжка (назад)', 'Бейте ниже центра: после столкновения биток возвращается назад. Чем ближе шар, тем заметнее.'],
+  [-1, 0, 'Влево', 'Боковое вращение: после отскока от борта биток уходит влево по ходу удара.'],
+  [1, 0, 'Вправо', 'После отскока от борта биток уходит вправо по ходу удара.']
+];
+$('#spg').innerHTML = GUIDE.map(([x, y, t, d]) => `<div class="sg"><svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="19" fill="#F1EEE6" stroke="#9A9486" stroke-width="2"/><circle cx="${23 + x * 11}" cy="${23 - y * 11}" r="4.5" fill="#D93A3A"/></svg><div><b>${t}</b><span>${d}</span></div></div>`).join('');
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
