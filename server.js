@@ -145,12 +145,16 @@ wss.on('connection', ws => {
     else if (m.t === 'end') {
       room.snap = m.snap; send(other && other.ws, m);
       if (m.snap.win != null && !room.done) { room.done = true; room.lastWin = m.snap.win; record(room, m.snap.win); }
+    } else if (m.t === 'aim') {
+      if (!Number.isFinite(m.a) || !Number.isFinite(m.p)) return;
+      const c = Array.isArray(m.c) && m.c.length === 2 && m.c.every(Number.isFinite) ? m.c : null;
+      send(other && other.ws, { t: 'aim', a: m.a, p: Math.max(0, Math.min(100, m.p)), c });
     } else if (m.t === 'table') {
       if (m.v !== 'classic' && m.v !== 'winter') return;
       send(other && other.ws, { t: 'otable', v: m.v });
     } else if (m.t === 'emo') {
       const pl = room.p[me], now = Date.now();
-      if (!Number.isInteger(m.e) || m.e < 0 || m.e > 3 || now - (pl.lastEmo || 0) < 4500) return;
+      if (!Number.isInteger(m.e) || m.e < 0 || m.e > 9 || now - (pl.lastEmo || 0) < 4500) return;
       pl.lastEmo = now; send(other && other.ws, { t: 'emo', e: m.e });
     } else if (m.t === 'leave') {
       const forfeit = room.started && !room.done;
