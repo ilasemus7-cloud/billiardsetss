@@ -127,6 +127,26 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 #menu .brand{color:rgba(246,235,221,.8)}
 #lnote{text-align:center}
 #lnote:empty{display:none}
+/* плитки меню — аккуратные квадраты, ёлочка цветная */
+.tiles{grid-template-columns:repeat(3,minmax(0,100px));justify-content:space-between}
+.tile{aspect-ratio:1/1;border-radius:20px;justify-content:center;padding:6px}
+.tile svg.tree{width:46px;height:52px;stroke:none}
+/* экран скинов */
+.skins{gap:14px}
+.cats,.sgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.cat,.sk{border:0;border-radius:18px;background:rgba(246,235,221,.06);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--ink);font:inherit;font-weight:600;font-size:12.5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;position:relative}
+.cat{aspect-ratio:1/1}
+.cat svg{width:32px;height:32px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.cat small{font-size:10.5px;font-weight:500;color:var(--mute)}
+.cat.on,.sk.on{box-shadow:inset 0 0 0 2px var(--ink);background:rgba(246,235,221,.13)}
+.cat.off{filter:grayscale(1);opacity:.4;cursor:default}
+.sk{padding:10px 6px 9px;font-size:12px}
+.sk .pv{height:48px;display:flex;align-items:center;justify-content:center}
+.sk.lock{filter:grayscale(1);opacity:.42;cursor:default}
+.sk.lock svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sk.on::after{content:"✓";position:absolute;top:6px;right:6px;width:18px;height:18px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:11px;line-height:18px;text-align:center}
+.sound{display:flex;flex-direction:column;gap:8px}
+.sound b{font-size:13px;color:var(--mute);letter-spacing:.05em;text-transform:uppercase}
 </style>
 </head>
 <body>
@@ -167,7 +187,21 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
     <p class="note" id="lnote"></p>
     <div class="tiles">
       <button class="tile" id="st"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>Рейтинг</button>
-      <button class="tile" id="s1"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Настройки</button>
+      <button class="tile" id="s1"><svg class="tree" viewBox="0 0 64 76" aria-hidden="true"><defs>
+<linearGradient id="tg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fa35a"/><stop offset="1" stop-color="#17703f"/></linearGradient>
+<linearGradient id="tg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3dbb69"/><stop offset="1" stop-color="#1f8548"/></linearGradient>
+<linearGradient id="tg3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fd078"/><stop offset="1" stop-color="#27994f"/></linearGradient></defs>
+<rect x="28" y="66" width="8" height="9" rx="2" fill="#8a5530"/>
+<path d="M32 32 L9 64 Q8 67 12 67 L52 67 Q56 67 55 64 Z" fill="url(#tg1)"/>
+<path d="M32 20 L13 48 Q12 51 16 51 L48 51 Q52 51 51 48 Z" fill="url(#tg2)"/>
+<path d="M32 9 L18 33 Q17 36 21 36 L43 36 Q47 36 46 33 Z" fill="url(#tg3)"/>
+<path d="M32 9 L27.5 17 Q32 14.5 36.5 17 Z" fill="#fff" opacity=".9"/>
+<path d="M15.5 57 Q32 65 48.5 57" fill="none" stroke="#ffd36b" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="1 3.4"/>
+<path d="M20 42 Q32 48 44 42" fill="none" stroke="#ffd36b" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="1 3.4"/>
+<path d="M25 28 Q32 32 39 28" fill="none" stroke="#ffd36b" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="1 3.2"/>
+<circle cx="21" cy="61" r="2.5" fill="#ff5a5f"/><circle cx="43" cy="60" r="2.5" fill="#5aa9ff"/><circle cx="32" cy="64" r="2.3" fill="#ffd36b"/>
+<circle cx="26" cy="46" r="2.2" fill="#ffd36b"/><circle cx="38" cy="45" r="2.2" fill="#ff5a5f"/><circle cx="32" cy="31" r="2" fill="#5aa9ff"/>
+<polygon points="32.0,0.7 33.5,4.5 37.5,4.7 34.4,7.3 35.4,11.2 32.0,9.0 28.6,11.2 29.6,7.3 26.5,4.7 30.5,4.5" fill="#ffd54a" stroke="#f0a800" stroke-width=".6" stroke-linejoin="round"/></svg>Скины</button>
       <button class="tile" id="r1"><svg viewBox="0 0 24 24"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M5 17a3 3 0 0 1 3-3h10"/></svg>Правила</button>
     </div>
   </div>
@@ -187,15 +221,15 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
   <button class="btn ghost" id="sback">Назад</button>
 </div></div>
 
-<div class="ov" id="set"><div class="card">
-  <h1>Настройки</h1>
-  <button class="btn ghost" id="snd">Звук: включён</button>
-  <p class="note">Громкость</p>
-  <input id="vol" type="range" min="0" max="100" value="70">
-  <p class="note">Стол</p>
-  <canvas id="tp" width="600" height="300" style="width:100%;border-radius:12px"></canvas>
-  <div class="tabs"><button class="btn sm" id="tb1">Классический</button><button class="btn sm ghost" id="tb2">Зимний ❄</button></div>
-  <p class="note">Вид стола виден только вам. Ледяные искры и морозный след видят оба игрока, если зимний стол выбран у кого-то из вас.</p>
+<div class="ov" id="set"><div class="card skins">
+  <h1>Скины</h1>
+  <div class="cats" id="cats"></div>
+  <div class="sgrid" id="sgrid"></div>
+  <p class="note" id="sknote"></p>
+  <div class="sound"><b>Звук</b>
+    <button class="btn ghost" id="snd">Звук: включён</button>
+    <input id="vol" type="range" min="0" max="100" value="70" aria-label="Громкость">
+  </div>
   <button class="btn ghost" id="sback2">Назад</button>
 </div></div>
 
@@ -447,7 +481,7 @@ function draw() {
     }
     drawOppCue(c);
     drawStrike();
-    drawBall(c, 0);
+    drawCueBall(c);
   }
   drawSparks();
 }
@@ -493,10 +527,11 @@ function on(m) {
     if (!S) { fresh(m.first); if (m.snap) apply(m.snap); }
     else if (m.snap && !sim) apply(m.snap);
     if (ready && m.toss && !coin) coinChoose(m.toss.caller);
-    out({ t: 'table', v: table });
+    out({ t: 'table', v: table }); out({ t: 'skin', ball: ballSkin });
     ui();
   } else if (m.t === 'aim') onAim(m);
   else if (m.t === 'otable') oppTable = m.v === 'winter' ? 'winter' : 'classic';
+  else if (m.t === 'oskin') oppBall = m.ball === 'snow' ? 'snow' : 'classic';
   else if (m.t === 'emo') showEmo('op', m.e);
   else if (m.t === 'toss') { fresh(0); coinChoose(m.caller); }
   else if (m.t === 'tossres') tossRes(m);
@@ -557,14 +592,14 @@ $('#mn').onclick = () => show('#menu');
 $('#resume').onclick = () => show('#menu', false);
 function openSub(id, from) { rulesBack = from; show(from, false); show(id); }
 $('#r1').onclick = () => openSub('#rules', '#menu');
-$('#s1').onclick = () => openSub('#set', '#menu');
+$('#s1').onclick = () => { renderSkins(); openSub('#set', '#menu'); };
 $('#rback').onclick = () => { show('#rules', false); show(rulesBack); };
 $('#sback2').onclick = () => { show('#set', false); show(rulesBack); };
 function exitRoom() {
   botMode = false; clearTimeout(botTimer);
   out({ t: 'leave' }); const w = ws; room = null; try { w.close(); } catch (e) {}
   S = null; sim = null; ready = false; pending = false; oppOnline = true; oppGone = false; endTitle = endNote = '';
-  coin = null; oppTable = 'classic'; ['#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
+  coin = null; oppTable = 'classic'; oppBall = 'classic'; ['#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
   $('#tm').textContent = '30'; $('#copy').textContent = 'Скопировать ссылку'; show('#menu'); loadCard();
 }
 $('#leave').onclick = () => {
@@ -776,19 +811,71 @@ function drawSparks() {
   });
   cx.globalAlpha = 1;
 }
-function renderPreview() {
-  const c = $('#tp').getContext('2d'), k = 600 / W;
-  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 600, 300); c.setTransform(k, 0, 0, k, 0, 0);
-  drawTable(c, table);
-  [[320, 210, '#F2B705'], [352, 192, '#D93A3A'], [352, 228, '#2F6FDE'], [200, 210, '#fff']].forEach(([x, y, col]) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, R, 0, 7); c.fill(); });
+/* ---------- скины: шар, стол, кий ---------- */
+let ballSkin = 'classic', oppBall = 'classic', skinCat = 'ball';
+try { if (localStorage.getItem('ball') === 'snow') ballSkin = 'snow'; } catch (e) {}
+/*SKIN_ART_START*/
+function starG(g, x, y, r) {
+  g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r * .22, y - r * .22); g.lineTo(x + r, y); g.lineTo(x + r * .22, y + r * .22);
+  g.lineTo(x, y + r); g.lineTo(x - r * .22, y + r * .22); g.lineTo(x - r, y); g.lineTo(x - r * .22, y - r * .22); g.closePath(); g.fill();
 }
-function setTable(v) {
-  table = v; try { localStorage.setItem('table', v); } catch (e) {}
-  $('#tb1').classList.toggle('ghost', v !== 'classic'); $('#tb2').classList.toggle('ghost', v !== 'winter');
-  renderPreview(); out({ t: 'table', v });
+const SNOWDOTS = [[-.38, .28, .2], [.32, .38, .15], [.5, -.08, .12], [-.08, -.52, .11], [-.58, -.18, .1], [.06, .06, .09], [.22, .66, .08], [-.3, .62, .08]];
+// белый шар: классический или «снежок»
+function paintBall(g, x, y, r, skin) {
+  g.save(); g.translate(x, y);
+  if (skin === 'snow') {
+    const gr = g.createRadialGradient(-r * .35, -r * .4, r * .08, 0, 0, r);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(.55, '#eef5fc'); gr.addColorStop(1, '#b4cde4');
+    g.fillStyle = gr; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+    g.fillStyle = 'rgba(140,178,210,.5)'; SNOWDOTS.forEach(([dx, dy, k]) => { g.beginPath(); g.arc(dx * r, dy * r, k * r, 0, 7); g.fill(); });
+    g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.ellipse(-r * .38, -r * .45, r * .26, r * .15, -.7, 0, 7); g.fill();
+    starG(g, r * .38, -r * .34, r * .24); starG(g, -r * .5, r * .3, r * .15);
+    g.strokeStyle = 'rgba(120,158,194,.9)'; g.lineWidth = Math.max(.8, r * .06); g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke();
+  } else {
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = Math.max(.8, r * .08); g.stroke();
+  }
+  g.restore();
 }
-$('#tb1').onclick = () => setTable('classic'); $('#tb2').onclick = () => setTable('winter');
-$('#tb1').classList.toggle('ghost', table !== 'classic'); $('#tb2').classList.toggle('ghost', table !== 'winter'); renderPreview();
+/*SKIN_ART_END*/
+// на столе белый шар рисуется в скине того, кто бьёт; видно обоим игрокам
+const cueSkin = () => !S ? ballSkin : S.turn === me ? ballSkin : (botMode ? 'classic' : oppBall);
+function drawCueBall(b) { if (cueSkin() === 'snow') paintBall(cx, b.x, b.y, R, 'snow'); else drawBall(b, 0); }
+const SKINS = {
+  ball: [['classic', 'Классический'], ['snow', 'Снежок'], null, null, null],
+  table: [['classic', 'Классический'], ['winter', 'Зимний'], null, null, null]
+};
+const CATS = [
+  ['ball', 'Шар', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/></svg>', false],
+  ['table', 'Стол', '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="6" cy="9" r="1"/><circle cx="18" cy="9" r="1"/><circle cx="6" cy="15" r="1"/><circle cx="18" cy="15" r="1"/></svg>', false],
+  ['cue', 'Кий', '<svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M17 7l2-2"/></svg>', true]
+];
+const LOCK = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const SKIN_NOTES = {
+  ball: 'Скин белого шара. Когда бьёте вы, оба игрока видят шар в вашем скине.',
+  table: 'Вид стола виден только вам. Ледяные искры и морозный след видят оба игрока, если зимний стол выбран у кого-то из вас.'
+};
+function renderSkins() {
+  $('#cats').innerHTML = CATS.map(([id, name, svg, off]) => `<button class="cat${id === skinCat ? ' on' : ''}${off ? ' off' : ''}" data-c="${id}">${svg}<span>${name}</span>${off ? '<small>скоро</small>' : ''}</button>`).join('');
+  document.querySelectorAll('#cats .cat:not(.off)').forEach(b => b.onclick = () => { skinCat = b.dataset.c; renderSkins(); });
+  const grid = $('#sgrid'); grid.innerHTML = '';
+  (SKINS[skinCat] || []).forEach(sk => {
+    const b = document.createElement('button'), pv = document.createElement('div'), nm = document.createElement('span');
+    pv.className = 'pv';
+    if (!sk) { b.className = 'sk lock'; pv.innerHTML = LOCK; nm.textContent = 'Скоро'; b.append(pv, nm); grid.append(b); return; }
+    const cur = skinCat === 'ball' ? ballSkin : table, cv2 = document.createElement('canvas'), g = cv2.getContext('2d');
+    b.className = 'sk' + (sk[0] === cur ? ' on' : '');
+    if (skinCat === 'ball') { cv2.width = cv2.height = 96; cv2.style.width = cv2.style.height = '48px'; paintBall(g, 48, 48, 40, sk[0]); }
+    else { cv2.width = 168; cv2.height = 84; cv2.style.width = '84px'; cv2.style.height = '42px'; g.scale(168 / W, 168 / W); drawTable(g, sk[0]); }
+    nm.textContent = sk[1]; pv.append(cv2); b.append(pv, nm);
+    b.onclick = () => skinCat === 'ball' ? setBall(sk[0]) : setTable(sk[0]);
+    grid.append(b);
+  });
+  $('#sknote').textContent = SKIN_NOTES[skinCat] || '';
+}
+function setTable(v) { table = v; try { localStorage.setItem('table', v); } catch (e) {} out({ t: 'table', v }); renderSkins(); }
+function setBall(v) { ballSkin = v; try { localStorage.setItem('ball', v); } catch (e) {} out({ t: 'skin', ball: v }); renderSkins(); }
+renderSkins();
 
 /* ---------- подкрутка: выбор точки удара и гайд ---------- */
 let spin = [0, 0], spDrag = false;
