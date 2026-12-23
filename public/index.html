@@ -90,6 +90,25 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 .tile{display:flex;flex-direction:column;align-items:center;gap:8px;padding:15px 6px;border:0;border-radius:16px;background:transparent;color:var(--ink);font:inherit;font-weight:600;font-size:13px;box-shadow:inset 0 0 0 1.5px var(--line);cursor:pointer}
 .tile:active{background:var(--line)}
 .tile svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* нижняя панель: шкала силы в своей защищённой строке, кнопки под ней */
+.bot{display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;position:relative}
+.pwr{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:4px 14px;border-radius:16px;background:color-mix(in srgb,var(--ink) 5%,var(--bg));box-shadow:inset 0 0 0 1px var(--line);position:relative;z-index:4}
+.pwr .pl{font-size:11.5px;font-weight:650;color:var(--mute);letter-spacing:.05em;text-transform:uppercase}
+.pwr input{flex:1;min-width:0;height:36px;margin:0}
+.pwr .pv{width:42px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+#pw{-webkit-appearance:none;appearance:none;background:transparent}
+#pw::-webkit-slider-runnable-track{height:10px;border-radius:6px;background:linear-gradient(90deg,var(--ink) var(--p,55%),var(--line) var(--p,55%))}
+#pw::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-10px;border-radius:50%;background:var(--bg);box-shadow:0 0 0 3px var(--ink)}
+#pw::-moz-range-track{height:10px;border-radius:6px;background:var(--line)}
+#pw::-moz-range-progress{height:10px;border-radius:6px;background:var(--ink)}
+#pw::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:var(--bg);border:3px solid var(--ink)}
+#spc{width:48px;height:48px}
+.spt{min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.spt .k{font-size:10.5px;font-weight:650;color:var(--mute);letter-spacing:.05em;text-transform:uppercase}
+.spt #spl{font-size:12.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hit{min-width:104px}
+#bot.off .hd{visibility:hidden}
+#emp{bottom:calc(100% + 8px)}
 </style>
 </head>
 <body>
@@ -102,10 +121,13 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
   </div>
   <div id="stage"><canvas id="cv"></canvas><div class="bub" id="bm"></div><div class="bub" id="bo"></div></div>
   <div id="hint"></div>
-  <div class="bot">
-    <div id="ctl" class="off"><canvas id="spc" width="104" height="104" aria-label="Подкрутка"></canvas><div class="mid"><span id="spl">Центр: клапштос</span><input id="pw" type="range" min="10" max="100" value="60" aria-label="Сила удара"></div><button class="btn acc" id="hit">Удар</button></div>
-    <div id="emp"></div>
+  <div class="bot off" id="bot">
+    <div class="pwr hd"><span class="pl">Сила</span><input id="pw" type="range" min="10" max="100" value="60" aria-label="Сила удара"><span class="pv" id="pv">60%</span></div>
+    <canvas id="spc" class="hd" width="96" height="96" aria-label="Подкрутка"></canvas>
+    <div class="spt hd"><span class="k">Подкрутка</span><span id="spl">Центр: клапштос</span></div>
     <button id="emb" aria-label="Эмоции">😄</button>
+    <button class="btn acc hd" id="hit">Удар</button>
+    <div id="emp"></div>
   </div>
 </div>
 
@@ -331,7 +353,7 @@ function ui() {
     e.querySelector('.dots').innerHTML = !g ? '' : (l.length ? l : [8]).map(dot).join('');
   });
   const mine = S.turn === me && S.win == null;
-  $('#ctl').classList.toggle('off', !(mine && placed && !sim && !coin));
+  $('#bot').classList.toggle('off', !(mine && placed && !sim && !coin));
   let h = S.msg ? S.msg + '. ' : '';
   if (S.win != null) h = '';
   else if (!oppOnline) h = 'Соперник отключился. Ждём возвращения…';
@@ -794,6 +816,10 @@ function loadCard() {
     };
   } catch (e) {}
 }
+
+/* ---------- шкала силы ---------- */
+function pwUI() { const v = +$('#pw').value; $('#pv').textContent = v + '%'; $('#pw').style.setProperty('--p', ((v - 10) / 90 * 100) + '%'); }
+$('#pw').addEventListener('input', pwUI); pwUI();
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
