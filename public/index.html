@@ -20,7 +20,7 @@ html,body{height:100%;background:var(--bg);color:var(--ink);font:500 15px/1.35 s
 #tm{order:1;width:44px;text-align:center;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
 #tm.low{color:var(--acc)}
 #stage{position:relative;flex:1;min-height:0}
-canvas{position:absolute;inset:0;touch-action:none}
+#cv{position:absolute;inset:0;touch-action:none}
 #hint{height:38px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;text-align:center;color:var(--mute);font-size:13.5px;line-height:1.25}
 #hint button{background:none;border:0;color:var(--ink);font:inherit;font-weight:650;text-decoration:underline;margin-left:6px}
 #ctl{display:flex;gap:14px;align-items:center}
@@ -138,6 +138,7 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
     <div class="pinfo"><b id="pn">Игрок</b><div class="pts"><span id="pp">–</span><small>очков</small></div><div class="pst" id="ps">Загрузка…</div></div>
   </div>
   <button class="btn play" id="new"><b>Играть с другом</b><span>Создать комнату и отправить приглашение</span></button>
+  <button class="btn ghost" id="vsbot">Тренировка с ботом</button>
   <div class="tiles">
     <button class="tile" id="st"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>Рейтинг</button>
     <button class="tile" id="s1"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Настройки</button>
@@ -332,7 +333,7 @@ function evaluate() {
   if (!balls[0].on) balls[0] = { x: 200, y: H / 2, vx: 0, vy: 0, wx: 0, wy: 0, z: 0, on: true };
 }
 function finish() {
-  if (S.turn === me) { evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); setTimeout(() => sendAim(true), 60); }
+  if (S.turn === me || botMode) { evaluate(); out({ t: 'end', snap: snap() }); sim = null; placed = !(S.hand && S.turn === me); tleft = TURN_MS; ui(); setTimeout(() => sendAim(true), 60); if (botMode) botTurn(); }
   else { sim = null; pending = true; }
 }
 
@@ -349,7 +350,7 @@ function ui() {
     e.style.order = i === me ? 0 : 2;
     e.classList.toggle('r', i !== me);
     e.querySelector('b').textContent = i === me ? 'Вы' : (names[i] || 'Соперник');
-    e.querySelector('span').textContent = !g ? 'Группа ещё не выбрана' : l.length ? GN[g] : 'Остался чёрный 8';
+    e.querySelector('span').textContent = !g ? 'Нет группы' : l.length ? GN[g] : 'Остался чёрный 8';
     e.querySelector('.dots').innerHTML = !g ? '' : (l.length ? l : [8]).map(dot).join('');
   });
   const mine = S.turn === me && S.win == null;
@@ -377,7 +378,7 @@ function tick(d) {
   $('#tm').textContent = Math.ceil(rem); $('#tm').classList.toggle('low', rem <= 5);
   if (tleft <= 0 && S.turn === me && run) {
     S.turn = 1 - me; S.hand = true; S.msg = 'Время вышло'; out({ t: 'end', snap: snap() });
-    tleft = TURN_MS; ui();
+    tleft = TURN_MS; ui(); if (botMode) botTurn();
   }
 }
 
@@ -513,7 +514,7 @@ $('#share').onclick = async () => {
   } catch (e) { fallback(); }
 };
 $('#copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link()); $('#copy').textContent = 'Ссылка скопирована'; };
-$('#again').onclick = () => out({ t: 'rematch' });
+$('#again').onclick = () => botMode ? startBot() : out({ t: 'rematch' });
 let tab = 'friends', STATS = null;
 function renderStats() {
   const l = STATS ? STATS[tab] : [], box = $('#list'); box.innerHTML = '';
@@ -544,13 +545,14 @@ $('#s2').onclick = () => openSub('#set', '#pm');
 $('#rback').onclick = () => { show('#rules', false); show(rulesBack); };
 $('#sback2').onclick = () => { show('#set', false); show(rulesBack); };
 function exitRoom() {
+  botMode = false; clearTimeout(botTimer);
   out({ t: 'leave' }); const w = ws; room = null; try { w.close(); } catch (e) {}
   S = null; sim = null; ready = false; pending = false; oppOnline = true; oppGone = false; endTitle = endNote = '';
   coin = null; oppTable = 'classic'; ['#pm', '#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
   $('#tm').textContent = '30'; $('#copy').textContent = 'Скопировать ссылку'; show('#menu'); loadCard();
 }
 $('#leave').onclick = () => {
-  if (ready && S && S.win == null && !armed) { armed = true; $('#leave').textContent = 'Да, выйти'; $('#lnote').textContent = 'Соперник увидит, что вы вышли, а вам засчитают поражение.'; return; }
+  if (!botMode && ready && S && S.win == null && !armed) { armed = true; $('#leave').textContent = 'Да, выйти'; $('#lnote').textContent = 'Соперник увидит, что вы вышли, а вам засчитают поражение.'; return; }
   exitRoom();
 };
 $('#cancel').onclick = exitRoom;
@@ -575,7 +577,7 @@ function noise(t, dur, gain, freq, type) {
   s.connect(f); f.connect(g); g.connect(AC.destination); s.start(t); s.stop(t + dur + .02);
 }
 function play(kind, v) {
-  if (!snd.on || snd.vol <= 0) return;
+  if (planning || !snd.on || snd.vol <= 0) return;
   try { ac(); } catch (e) { return; }
   const t = AC.currentTime; if (t - (LAST[kind] || 0) < .025) return; LAST[kind] = t;
   const k = snd.vol * Math.min(1, .2 + v * .9);
@@ -729,10 +731,10 @@ function star(x, y, r) {
   cx.lineTo(x, y + r); cx.lineTo(x - r * .25, y + r * .25); cx.lineTo(x - r, y); cx.lineTo(x - r * .25, y - r * .25); cx.closePath(); cx.fill();
 }
 function spark(x, y, n, speed) {
-  if (!fxOn()) return;
+  if (planning || !fxOn()) return;
   for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = speed * (.4 + Math.random() * .8); sparks.push({ k: 's', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: .45 + Math.random() * .3, max: .75 }); }
 }
-const ring = (x, y) => { if (fxOn()) sparks.push({ k: 'r', x, y, life: .5, max: .5 }); };
+const ring = (x, y) => { if (fxOn() && !planning) sparks.push({ k: 'r', x, y, life: .5, max: .5 }); };
 function fxStep(d) {
   if (fxOn() && sim) balls.forEach(b => {
     if (!b.on || trail.length > 700) return; const sp = Math.hypot(b.vx, b.vy);
@@ -820,6 +822,102 @@ function loadCard() {
 /* ---------- шкала силы ---------- */
 function pwUI() { const v = +$('#pw').value; $('#pv').textContent = v + '%'; $('#pw').style.setProperty('--p', ((v - 10) / 90 * 100) + '%'); }
 $('#pw').addEventListener('input', pwUI); pwUI();
+
+/* ---------- режим с ботом (тренировка) ---------- */
+/*BOT_START*/
+let botMode = false, botTimer = null, planning = false;
+function botTargets() {
+  const g = S.g[S.turn], lg = g ? left(g).length : 1, ts = [];
+  for (let k = 1; k < 16; k++) if (balls[k].on && (g ? (lg ? grp(k) == g : k == 8) : k != 8)) ts.push(k);
+  return ts;
+}
+// пробный удар: считаем тот же физикой, потом возвращаем шары на место
+function trial(a, p) {
+  const snapB = balls.map(b => Object.assign({}, b)), prev = sim, g = S.g[S.turn];
+  planning = true;
+  initSpin(balls[0], a, p / 100 * 2150, null);
+  const cleared = g ? !balls.some((b, i) => b.on && i > 0 && i != 8 && grp(i) == g) : false;
+  sim = { first: null, potted: [], cleared };
+  let n = 0; while (n++ < 700) { step(); if (!moving()) break; }
+  const r = { first: sim.first, potted: sim.potted.slice(), cleared };
+  snapB.forEach((b, i) => Object.assign(balls[i], b));
+  sim = prev; planning = false;
+  return r;
+}
+function score(r, g) {
+  const P = r.potted, f = r.first; let foul = P.includes(0);
+  if (f == null) foul = true;
+  else if (g == null) { if (f == 8) foul = true; }
+  else if (r.cleared) { if (f != 8) foul = true; }
+  else if (grp(f) != g) foul = true;
+  if (P.includes(8)) return (!foul && r.cleared) ? 1000 : -1000;
+  let sc = foul ? -60 : 0, mineHit = false;
+  for (const k of P) { if (k === 0) continue; const mine = g ? grp(k) == g : true; sc += mine ? 40 : -25; if (mine) mineHit = true; }
+  if (!foul && mineHit) sc += 15;
+  return sc;
+}
+function botCandidates() {
+  const c = balls[0], cs = [];
+  for (const k of botTargets()) {
+    const t = balls[k], direct = Math.atan2(t.y - c.y, t.x - c.x);
+    cs.push([direct, 45], [direct, 75]);
+    if (balls.every(b => b.on)) cs.push([direct, 92]);
+    for (const [px, py] of POCK) {
+      const ux = px - t.x, uy = py - t.y, ul = Math.hypot(ux, uy); if (ul < 2) continue;
+      const dx = t.x - ux / ul * 2 * R - c.x, dy = t.y - uy / ul * 2 * R - c.y, dl = Math.hypot(dx, dy); if (dl < 2 * R) continue;
+      if ((dx * ux + dy * uy) / (dl * ul) < .3) continue;     // слишком острый угол
+      const a = Math.atan2(dy, dx), base = Math.max(28, Math.min(92, 22 + (dl + ul) / 11));
+      cs.push([a, base], [a, Math.min(100, base + 14)], [a, Math.max(15, base - 12)]);
+    }
+  }
+  if (!cs.length) for (let i = 0; i < 8; i++) cs.push([Math.random() * 6.283, 40 + Math.random() * 40]);
+  if (cs.length > 40) { for (let i = cs.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [cs[i], cs[j]] = [cs[j], cs[i]]; } cs.length = 40; }   // не думаем слишком долго
+  return cs;
+}
+// биток «с руки»: ставим на линию «шар — лузa»
+function botPlace() {
+  const spots = [];
+  for (const k of botTargets()) for (const [px, py] of POCK) {
+    const t = balls[k], ux = px - t.x, uy = py - t.y, ul = Math.hypot(ux, uy); if (ul < 2) continue;
+    const sx = t.x - ux / ul * 150, sy = t.y - uy / ul * 150;
+    if (sx > M + R + 2 && sx < W - M - R - 2 && sy > M + R + 2 && sy < H - M - R - 2 && !balls.some((b, i) => i && b.on && Math.hypot(b.x - sx, b.y - sy) < 2 * R + 4)) spots.push([sx, sy]);
+  }
+  const pick = spots.length ? spots[Math.random() * spots.length | 0] : [200, H / 2];
+  balls[0].x = pick[0]; balls[0].y = pick[1];
+}
+/*BOT_END*/
+function botTurn() { clearTimeout(botTimer); botTimer = setTimeout(botThink, 700); }
+function botThink() {
+  if (!botMode || !S || S.win != null || S.turn !== 1 || sim || coin) return;
+  if (S.hand) botPlace();
+  oa = Math.random() * 6.283; op = 35; oppAim = { a: oa, p: 35, sp: null };   // кий «ищет» цель
+  const g = S.g[1], cs = botCandidates(); let i = 0, best = null;
+  const slice = () => {
+    if (!botMode || !S || S.turn !== 1 || sim) return;
+    const t0 = performance.now();
+    while (i < cs.length && performance.now() - t0 < 12) {
+      const [a, p] = cs[i++], sc = score(trial(a, p), g) + Math.random() * 3;
+      if (!best || sc > best.sc) best = { a, p, sc };
+    }
+    if (i < cs.length) botTimer = setTimeout(slice, 0); else botFire(best);
+  };
+  slice();
+}
+function botFire(best) {
+  const a = best.a + (Math.random() - .5) * .03, p = Math.max(10, Math.min(100, best.p + (Math.random() - .5) * 8));
+  oppAim = { a, p, sp: null };
+  botTimer = setTimeout(() => {
+    if (!botMode || !S || S.turn !== 1 || sim || S.win != null) return;
+    const c = balls[0]; launch({ t: 'shot', cue: [c.x, c.y], a, p, sp: null });
+  }, 1100);
+}
+function startBot() {
+  clearTimeout(botTimer); botMode = true; room = null; ready = true; me = 0; names = ['Вы', 'Бот']; oppOnline = true; coin = null;
+  const first = Math.random() < .5 ? 0 : 1; fresh(first);
+  endNote = 'Тренировка с ботом: очки не начисляются.'; S.msg = first === 0 ? 'Вы бьёте первым' : 'Бот бьёт первым';
+  show('#menu', false); show('#end', false); ui(); if (first === 1) botTurn();
+}
+$('#vsbot').onclick = startBot;
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
