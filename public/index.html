@@ -109,6 +109,24 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
 #hit{min-width:104px}
 #bot.off .hd{visibility:hidden}
 #emp{bottom:calc(100% + 8px)}
+/* единое меню на фоне кофейни */
+#menu,#wait,#stats,#set,#rules{--ink:#F6EBDD;--mute:#CDB59C;--bg:#2B1A11;--line:rgba(246,235,221,.26);background:transparent;color:var(--ink)}
+#scene{position:fixed;inset:0;z-index:4;display:none;background:#1f120b}
+#wait .card,#stats .card,#set .card,#rules .card{background:rgba(32,19,12,.78);border-radius:24px;padding:20px;box-shadow:inset 0 0 0 1px rgba(246,235,221,.12)}
+#menu{padding:max(14px,env(safe-area-inset-top)) 18px calc(env(safe-area-inset-bottom) + 16px);align-items:stretch}
+#menu .card.menu{max-width:420px;height:100%;margin:0 auto;gap:10px}
+.mtop{display:flex;flex-direction:column;gap:8px}
+#cupzone{flex:1;min-height:150px}
+.mbot{display:flex;flex-direction:column;gap:10px}
+#menu .pcard{background:rgba(32,19,12,.6);box-shadow:inset 0 0 0 1px rgba(246,235,221,.14);min-height:0;padding:10px 16px 0}
+#menu .sil{width:68px;height:84px}
+#menu .pts{font-size:30px}
+#menu .pinfo{padding-bottom:10px}
+#menu .btn.ghost,#menu .tile{background:rgba(32,19,12,.62)}
+#menu .btn.play{box-shadow:0 8px 22px rgba(0,0,0,.4)}
+#menu .brand{color:rgba(246,235,221,.8)}
+#lnote{text-align:center}
+#lnote:empty{display:none}
 </style>
 </head>
 <body>
@@ -131,18 +149,27 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
   </div>
 </div>
 
+<canvas id="scene"></canvas>
 <div class="ov show" id="menu"><div class="card menu">
-  <div class="brand">Бильярд</div>
-  <div class="pcard">
-    <svg class="sil" viewBox="0 0 92 112" aria-hidden="true"><ellipse cx="46" cy="106" rx="38" ry="6" fill="currentColor" opacity=".08"/><circle cx="46" cy="36" r="20" fill="currentColor" opacity=".16"/><path d="M10 106c0-28 14-42 36-42s36 14 36 42z" fill="currentColor" opacity=".16"/></svg>
-    <div class="pinfo"><b id="pn">Игрок</b><div class="pts"><span id="pp">–</span><small>очков</small></div><div class="pst" id="ps">Загрузка…</div></div>
+  <div class="mtop">
+    <div class="brand">Бильярд</div>
+    <div class="pcard">
+      <svg class="sil" viewBox="0 0 92 112" aria-hidden="true"><ellipse cx="46" cy="106" rx="38" ry="6" fill="currentColor" opacity=".08"/><circle cx="46" cy="36" r="20" fill="currentColor" opacity=".16"/><path d="M10 106c0-28 14-42 36-42s36 14 36 42z" fill="currentColor" opacity=".16"/></svg>
+      <div class="pinfo"><b id="pn">Игрок</b><div class="pts"><span id="pp">–</span><small>очков</small></div><div class="pst" id="ps">Загрузка…</div></div>
+    </div>
   </div>
-  <button class="btn play" id="new"><b>Играть с другом</b><span>Создать комнату и отправить приглашение</span></button>
-  <button class="btn ghost" id="vsbot">Тренировка с ботом</button>
-  <div class="tiles">
-    <button class="tile" id="st"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>Рейтинг</button>
-    <button class="tile" id="s1"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Настройки</button>
-    <button class="tile" id="r1"><svg viewBox="0 0 24 24"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M5 17a3 3 0 0 1 3-3h10"/></svg>Правила</button>
+  <div id="cupzone" aria-hidden="true"></div>
+  <div class="mbot">
+    <button class="btn play" id="new"><b>Играть с другом</b><span>Создать комнату и отправить приглашение</span></button>
+    <button class="btn play" id="resume" style="display:none"><b>Продолжить игру</b><span>Вернуться к партии</span></button>
+    <button class="btn ghost" id="vsbot">Тренировка с ботом</button>
+    <button class="btn ghost" id="leave" style="display:none">Выйти из матча</button>
+    <p class="note" id="lnote"></p>
+    <div class="tiles">
+      <button class="tile" id="st"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>Рейтинг</button>
+      <button class="tile" id="s1"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Настройки</button>
+      <button class="tile" id="r1"><svg viewBox="0 0 24 24"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M5 17a3 3 0 0 1 3-3h10"/></svg>Правила</button>
+    </div>
   </div>
 </div></div>
 
@@ -186,15 +213,6 @@ input[type=range]{flex:1;accent-color:var(--ink);height:32px}
   <button class="btn ghost" id="tomenu">В главное меню</button>
 </div></div>
 
-<div class="ov" id="pm"><div class="card">
-  <h1>Меню</h1>
-  <button class="btn" id="resume">Продолжить игру</button>
-  <button class="btn ghost" id="s2">Настройки</button>
-  <button class="btn ghost" id="rules2">Правила</button>
-  <button class="btn ghost" id="leave">Выйти из матча</button>
-  <p class="note" id="lnote"></p>
-</div></div>
-
 <div class="ov" id="rules"><div class="card rules">
   <h1>Правила</h1>
   <p>Цель: забить все шары своей группы, затем чёрный шар 8.</p>
@@ -219,7 +237,7 @@ const cv = $('#cv'), cx = cv.getContext('2d');
 let balls = [], S = null, sim = null, me = 0, names = ['', ''], ws, room, cfg = {};
 let placed = true, angle = 0, tleft = TURN_MS, coin = null, pending = false, dragging = false, ready = false, oppOnline = true, oppGone = false, endTitle = "", endNote = "", rulesBack = "#menu", armed = false, cw = 0, ch = 0, dpr = 1, toL = (x, y) => [x, y];
 const grp = i => i == 8 ? 'e' : i < 8 ? 's' : 't';
-const show = (id, on = true) => $(id).classList.toggle('show', on);
+const show = (id, on = true) => { $(id).classList.toggle('show', on); if (id === '#menu' && on) renderMenu(); updateCafe(); };
 
 /* ---------- игра ---------- */
 function fresh(first) {
@@ -437,7 +455,7 @@ let last = 0, acc = 0;
 function frame(t) {
   const d = Math.min(.05, (t - last) / 1000 || 0); last = t;
   if (sim) { acc += d; while (acc >= 1 / 120) { acc -= 1 / 120; step(); if (!moving()) { finish(); break; } } }
-  tick(d); fxStep(d); draw(); requestAnimationFrame(frame);
+  tick(d); fxStep(d); if (!cafeOn) draw(); requestAnimationFrame(frame);
 }
 function size() {
   const r = $('#stage').getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
@@ -535,20 +553,18 @@ $('#st').onclick = () => {
 };
 $('#sback').onclick = () => { show('#stats', false); show('#menu'); loadCard(); };
 
-$('#mn').onclick = () => { armed = false; $('#leave').textContent = 'Выйти из матча'; $('#lnote').textContent = ''; show('#pm'); };
-$('#resume').onclick = () => show('#pm', false);
+$('#mn').onclick = () => show('#menu');
+$('#resume').onclick = () => show('#menu', false);
 function openSub(id, from) { rulesBack = from; show(from, false); show(id); }
 $('#r1').onclick = () => openSub('#rules', '#menu');
-$('#rules2').onclick = () => openSub('#rules', '#pm');
 $('#s1').onclick = () => openSub('#set', '#menu');
-$('#s2').onclick = () => openSub('#set', '#pm');
 $('#rback').onclick = () => { show('#rules', false); show(rulesBack); };
 $('#sback2').onclick = () => { show('#set', false); show(rulesBack); };
 function exitRoom() {
   botMode = false; clearTimeout(botTimer);
   out({ t: 'leave' }); const w = ws; room = null; try { w.close(); } catch (e) {}
   S = null; sim = null; ready = false; pending = false; oppOnline = true; oppGone = false; endTitle = endNote = '';
-  coin = null; oppTable = 'classic'; ['#pm', '#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
+  coin = null; oppTable = 'classic'; ['#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
   $('#tm').textContent = '30'; $('#copy').textContent = 'Скопировать ссылку'; show('#menu'); loadCard();
 }
 $('#leave').onclick = () => {
@@ -918,6 +934,203 @@ function startBot() {
   show('#menu', false); show('#end', false); ui(); if (first === 1) botTurn();
 }
 $('#vsbot').onclick = startBot;
+
+const scn = $('#scene'), sx = scn.getContext('2d');
+/*CAFE_START*/
+var cafeOn = false, cafeReady = false, cafeRaf = 0, cafeLast = 0, cafeT = 0, cafeAcc = 0, cafeAcc2 = 0, dim = 0, dimT = 0, lastMenuOn = false, lastZone = null;
+var SW = 0, SH = 0, SD = 1, geo = null;
+const steam = [], arom = [], back = document.createElement('canvas'), front = document.createElement('canvas');
+function sprite(stops) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  stops.forEach(([o, col]) => gr.addColorStop(o, col)); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c;
+}
+const puff = sprite([[0, 'rgba(255,244,230,1)'], [.45, 'rgba(255,244,230,.45)'], [1, 'rgba(255,244,230,0)']]);
+const bokehSpr = ['255,184,107', '255,214,150', '255,140,90', '255,236,190'].map(c => sprite([[0, `rgba(${c},.5)`], [.65, `rgba(${c},.42)`], [.88, `rgba(${c},.75)`], [1, `rgba(${c},0)`]]));
+function mkrng(seed) { let s = seed; return () => (s = s * 16807 % 2147483647) / 2147483647; }
+
+// размеры сцены: чашка стоит в «зоне чашки» посередине меню, всё остальное подстраивается
+function buildGeo(zn) {
+  const cw = Math.min(zn.w * .5, zn.h * .6, 230), cx = SW / 2, base = zn.y + zn.h * .86, surfY = base - cw * .65;
+  const winW = Math.min(SW * .84, 540), winY = Math.max(14, SH * .04), hz = base - cw * .34;
+  geo = { cw, cx, base, surfY, steamH: Math.max(90, Math.min(360, surfY - (zn.y - 40))), winW, winX: SW / 2 - winW / 2, winY, winH: Math.max(60, hz - winY - 10), hz };
+}
+
+function drawCup(g) {
+  const { cw, cx, base } = geo, rx = cw / 2, rb = cw * .3, bY = base - cw * .03, ch = cw * .62, tY = bY - ch, ry = cw * .12, rnd = mkrng(5);
+  const wAt = y => rx - (rx - rb) * Math.pow(Math.min(1, Math.max(0, (y - tY) / ch)), 1.35);
+  let gr;
+  // тень на столе
+  g.save(); g.translate(cx + cw * .1, base + cw * .07); g.scale(1, .26);
+  gr = g.createRadialGradient(0, 0, 0, 0, 0, cw * .95); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, cw * .95, 0, 7); g.fill(); g.restore();
+  // блюдце
+  const srx = cw * .74, sry = cw * .18;
+  g.fillStyle = '#a99677'; g.beginPath(); g.ellipse(cx, base + 5, srx, sry, 0, 0, 7); g.fill();
+  gr = g.createLinearGradient(0, base - sry, 0, base + sry); gr.addColorStop(0, '#fcf5e8'); gr.addColorStop(1, '#d2c3a6');
+  g.fillStyle = gr; g.beginPath(); g.ellipse(cx, base, srx, sry, 0, 0, 7); g.fill();
+  g.strokeStyle = '#cfa965'; g.lineWidth = 1.4; g.stroke();
+  g.fillStyle = '#e6d9c0'; g.beginPath(); g.ellipse(cx, base, srx * .58, sry * .52, 0, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(120,90,50,.28)'; g.lineWidth = 1; g.stroke();
+  // палочка корицы и бобы на блюдце
+  g.save(); g.translate(cx - cw * .5, base + sry * .3); g.rotate(-.16);
+  gr = g.createLinearGradient(0, -cw * .02, 0, cw * .02); gr.addColorStop(0, '#c98445'); gr.addColorStop(1, '#6f3d1c'); g.fillStyle = gr;
+  g.beginPath(); g.roundRect(-cw * .19, -cw * .018, cw * .38, cw * .036, cw * .018); g.fill();
+  g.strokeStyle = 'rgba(60,25,8,.55)'; g.lineWidth = 1; g.beginPath(); g.moveTo(-cw * .16, 0); g.lineTo(cw * .16, 0); g.stroke(); g.restore();
+  [[cx + cw * .56, base + sry * .42, .5], [cx + cw * .64, base + sry * .12, -.4]].forEach(([x, y, a]) => {
+    g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#4a2a17'; g.beginPath(); g.ellipse(0, 0, cw * .028, cw * .019, 0, 0, 7); g.fill();
+    g.strokeStyle = '#22110a'; g.lineWidth = 1; g.beginPath(); g.moveTo(-cw * .02, 0); g.quadraticCurveTo(0, cw * .008, cw * .02, 0); g.stroke(); g.restore();
+  });
+  // ручка (позади корпуса)
+  const hy1 = tY + ch * .2, hy2 = tY + ch * .7, hx1 = cx + wAt(hy1) - 3, hx2 = cx + wAt(hy2) - 3;
+  g.lineCap = 'round'; g.lineWidth = cw * .08; g.strokeStyle = '#cdbd9f';
+  g.beginPath(); g.moveTo(hx1, hy1); g.bezierCurveTo(hx1 + cw * .36, hy1 - cw * .02, hx2 + cw * .36, hy2 + cw * .03, hx2, hy2); g.stroke();
+  g.lineWidth = cw * .03; g.strokeStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.moveTo(hx1, hy1 - 2); g.bezierCurveTo(hx1 + cw * .34, hy1 - cw * .035, hx2 + cw * .34, hy2 + cw * .01, hx2, hy2 - 2); g.stroke();
+  // корпус
+  g.beginPath(); g.moveTo(cx - rx, tY);
+  g.bezierCurveTo(cx - rx, tY + ch * .45, cx - rb - cw * .03, bY - ch * .1, cx - rb, bY);
+  g.ellipse(cx, bY, rb, cw * .07, 0, Math.PI, 0, true);
+  g.bezierCurveTo(cx + rb + cw * .03, bY - ch * .1, cx + rx, tY + ch * .45, cx + rx, tY); g.closePath();
+  gr = g.createLinearGradient(cx - rx, 0, cx + rx, 0);
+  [[0, '#e6d8c2'], [.18, '#fffaf0'], [.55, '#f3e8d6'], [.86, '#d2c0a4'], [1, '#b8a283']].forEach(([o, c]) => gr.addColorStop(o, c));
+  g.fillStyle = gr; g.fill();
+  g.save(); g.clip(); gr = g.createLinearGradient(0, tY, 0, bY); gr.addColorStop(0, 'rgba(90,55,30,0)'); gr.addColorStop(1, 'rgba(90,55,30,.3)'); g.fillStyle = gr; g.fillRect(cx - rx, tY, cw, ch + 10); g.restore();
+  // золотой пояс с точками
+  g.strokeStyle = '#d4ae66'; g.lineWidth = 1.6;
+  [.16, .24].forEach(k => { const y = tY + ch * k, w = wAt(y); g.beginPath(); g.ellipse(cx, y, w, ry * w / rx, 0, 0, Math.PI); g.stroke(); });
+  { const y = tY + ch * .2, w = wAt(y); g.fillStyle = '#d4ae66'; for (let j = 0; j < 15; j++) { const a = (j + .5) / 15 * Math.PI; g.beginPath(); g.arc(cx + w * Math.cos(a), y + ry * w / rx * Math.sin(a), 1.5, 0, 7); g.fill(); } }
+  // верх чашки и шоколад
+  gr = g.createLinearGradient(0, tY - ry, 0, tY + ry); gr.addColorStop(0, '#fffaf0'); gr.addColorStop(1, '#e4d6bd');
+  g.fillStyle = gr; g.beginPath(); g.ellipse(cx, tY, rx, ry, 0, 0, 7); g.fill(); g.strokeStyle = '#cfa965'; g.lineWidth = 1.6; g.stroke();
+  gr = g.createRadialGradient(cx - rx * .2, tY - ry * .2, 2, cx, tY, rx); gr.addColorStop(0, '#7a4326'); gr.addColorStop(.6, '#4a2512'); gr.addColorStop(1, '#2a1409');
+  g.fillStyle = gr; g.beginPath(); g.ellipse(cx, tY + ry * .06, rx * .92, ry * .8, 0, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(190,120,70,.35)'; g.lineWidth = 1.4; g.beginPath(); g.ellipse(cx - rx * .05, tY + ry * .02, rx * .55, ry * .42, .1, 3.4, 6.1); g.stroke();
+  g.strokeStyle = 'rgba(255,230,200,.35)'; g.beginPath(); g.ellipse(cx, tY + ry * .06, rx * .85, ry * .72, 0, 3.7, 4.6); g.stroke();
+  // зефир
+  [[-.42, .1, .2], [-.08, -.18, -.3], [.3, .06, .4], [.08, .22, .1]].forEach(([dx, dy, a]) => {
+    const s = cw * .075; g.save(); g.translate(cx + rx * dx * 1.5, tY + ry * dy * 1.6); g.rotate(a); g.scale(1, .82);
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.roundRect(-s * .5, -s * .35, s, s, s * .3); g.fill();
+    gr = g.createLinearGradient(0, -s * .6, 0, s * .4); gr.addColorStop(0, '#fffdf8'); gr.addColorStop(1, '#f0dcc2'); g.fillStyle = gr;
+    g.beginPath(); g.roundRect(-s * .5, -s * .55, s, s, s * .32); g.fill(); g.restore();
+  });
+}
+
+function renderLayers() {
+  const { cw, cx, base, winX, winY, winW, winH, hz } = geo, rnd = mkrng(11);
+  [back, front].forEach(c => { c.width = SW * SD; c.height = SH * SD; });
+  const win = g => { g.beginPath(); g.roundRect(winX, winY, winW, winH, 14); };
+  let g = back.getContext('2d'), gr; g.setTransform(SD, 0, 0, SD, 0, 0);
+  gr = g.createLinearGradient(0, 0, 0, SH); gr.addColorStop(0, '#3d261a'); gr.addColorStop(1, '#1c100a'); g.fillStyle = gr; g.fillRect(0, 0, SW, SH);
+  gr = g.createRadialGradient(SW / 2, winY + winH * .5, winW * .15, SW / 2, winY + winH * .5, winW * .95); gr.addColorStop(0, 'rgba(120,150,210,.24)'); gr.addColorStop(1, 'rgba(120,150,210,0)'); g.fillStyle = gr; g.fillRect(0, 0, SW, SH);
+  gr = g.createLinearGradient(0, winY, 0, winY + winH); gr.addColorStop(0, '#16213a'); gr.addColorStop(.55, '#2f4068'); gr.addColorStop(1, '#6f83ab'); g.fillStyle = gr; win(g); g.fill();
+  g.save(); win(g); g.clip();
+  g.fillStyle = '#161c30'; for (let x = winX; x < winX + winW;) { const bw = 20 + rnd() * 34, bh = winH * (.1 + rnd() * .24); g.fillRect(x, winY + winH - bh, bw, bh); x += bw + 3; }
+  g.fillStyle = '#10152a'; for (let x = winX - 10; x < winX + winW;) { const bw = 26 + rnd() * 40, bh = winH * (.05 + rnd() * .14); g.fillRect(x, winY + winH - bh, bw, bh); x += bw + 4; }
+  g.restore();
+  geo.bokeh = Array.from({ length: 22 }, (_, i) => ({ x: winX + rnd() * winW, y: winY + winH * (.35 + rnd() * .6), r: 7 + rnd() * 20, k: i % 4, ph: rnd() * 6.28, sp: .4 + rnd() * .9 }));
+  geo.flakes = Array.from({ length: Math.min(90, Math.round(winW * winH / 6500)) }, () => ({ x: winX + rnd() * winW, y: winY + rnd() * winH, r: .8 + rnd() * 2.4, vy: 14 + rnd() * 30, ph: rnd() * 6.28, sp: .6 + rnd() * 1.2 }));
+
+  g = front.getContext('2d'); g.setTransform(SD, 0, 0, SD, 0, 0);
+  g.strokeStyle = '#4b2d1a'; g.lineWidth = 10; win(g); g.stroke();
+  g.lineWidth = 6; g.beginPath(); g.moveTo(SW / 2, winY); g.lineTo(SW / 2, winY + winH); g.moveTo(winX, winY + winH * .5); g.lineTo(winX + winW, winY + winH * .5); g.stroke();
+  g.strokeStyle = 'rgba(255,214,170,.16)'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(winX + 5, winY + 5, winW - 10, winH - 10, 10); g.stroke();
+  gr = g.createLinearGradient(winX, winY, winX + winW * .6, winY + winH); gr.addColorStop(0, 'rgba(255,255,255,.1)'); gr.addColorStop(.4, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(winX + 6, winY + 6, winW - 12, winH - 12);
+  g.fillStyle = '#5a3a22'; g.fillRect(winX - 12, winY + winH, winW + 24, 10); g.fillStyle = 'rgba(255,214,170,.28)'; g.fillRect(winX - 12, winY + winH, winW + 24, 1.5);
+  // стол
+  gr = g.createLinearGradient(0, hz, 0, SH); gr.addColorStop(0, '#80522d'); gr.addColorStop(.3, '#613c20'); gr.addColorStop(1, '#2a170c'); g.fillStyle = gr; g.fillRect(0, hz, SW, SH - hz);
+  for (let y = hz + 8, d = 9; y < SH; d *= 1.3, y += d) {
+    g.strokeStyle = 'rgba(18,8,3,.5)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(0, y); g.lineTo(SW, y); g.stroke();
+    g.strokeStyle = 'rgba(255,200,140,.08)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, y + 1.5); g.lineTo(SW, y + 1.5); g.stroke();
+  }
+  for (let i = 0; i < 160; i++) {
+    const y = hz + 6 + rnd() * (SH - hz), x = rnd() * SW, l = 40 + rnd() * 170;
+    g.strokeStyle = rnd() < .5 ? 'rgba(20,8,2,.16)' : 'rgba(255,205,150,.07)'; g.lineWidth = .8 + rnd();
+    g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + l * .3, y - 1.5, x + l * .7, y + 1.5, x + l, y); g.stroke();
+  }
+  g.fillStyle = 'rgba(255,205,150,.35)'; g.fillRect(0, hz, SW, 1.5);
+  gr = g.createRadialGradient(cx, base, 0, cx, base, cw * 2.2); gr.addColorStop(0, 'rgba(255,184,112,.30)'); gr.addColorStop(1, 'rgba(255,184,112,0)'); g.fillStyle = gr; g.fillRect(0, hz, SW, SH - hz);
+  drawCup(g);
+  // затемнение сверху и снизу: на нём читаются карточка и кнопки
+  gr = g.createLinearGradient(0, 0, 0, SH * .3); gr.addColorStop(0, 'rgba(14,8,4,.6)'); gr.addColorStop(1, 'rgba(14,8,4,0)'); g.fillStyle = gr; g.fillRect(0, 0, SW, SH * .3);
+  gr = g.createLinearGradient(0, SH * .55, 0, SH); gr.addColorStop(0, 'rgba(14,8,4,0)'); gr.addColorStop(1, 'rgba(14,8,4,.78)'); g.fillStyle = gr; g.fillRect(0, SH * .55, SW, SH * .45);
+}
+
+function cafeDraw(dt) {
+  cafeT += dt; dim += (dimT - dim) * Math.min(1, dt * 6);
+  const { winX, winY, winW, winH } = geo;
+  sx.setTransform(SD, 0, 0, SD, 0, 0); sx.globalAlpha = 1;
+  sx.drawImage(back, 0, 0, SW, SH);
+  sx.save(); sx.beginPath(); sx.roundRect(winX + 4, winY + 4, winW - 8, winH - 8, 10); sx.clip();
+  for (const b of geo.bokeh) { sx.globalAlpha = .28 + .3 * (.5 + .5 * Math.sin(cafeT * b.sp + b.ph)); sx.drawImage(bokehSpr[b.k], b.x - b.r, b.y - b.r, b.r * 2, b.r * 2); }
+  sx.fillStyle = '#fff';
+  for (const f of geo.flakes) {
+    f.y += f.vy * dt; if (f.y > winY + winH) { f.y = winY - 2; f.x = winX + Math.random() * winW; }
+    sx.globalAlpha = .55 + f.r / 7; sx.beginPath(); sx.arc(f.x + Math.sin(cafeT * f.sp + f.ph) * 9, f.y, f.r, 0, 7); sx.fill();
+  }
+  sx.restore(); sx.globalAlpha = 1;
+  sx.drawImage(front, 0, 0, SW, SH);
+  steamStep(dt);
+  if (dim > .01) { sx.fillStyle = `rgba(16,9,5,${dim})`; sx.fillRect(0, 0, SW, SH); }
+}
+function steamStep(dt) {
+  const { cx, cw, surfY, steamH } = geo;
+  cafeAcc += dt * 9;
+  while (cafeAcc >= 1) { cafeAcc -= 1; steam.push({ x: cx + (Math.random() - .5) * cw * .34, l: 0, max: 3.8 + Math.random() * 2.2, ph: Math.random() * 6.28, sw: 8 + Math.random() * 14 }); }
+  for (let i = steam.length - 1; i >= 0; i--) {
+    const p = steam[i]; p.l += dt; const k = p.l / p.max; if (k >= 1) { steam.splice(i, 1); continue; }
+    const y = surfY - steamH * (k * (1.1 - .1 * k)), x = p.x + Math.sin(p.ph + p.l * 1.1) * p.sw * k + k * cw * .08, r = cw * (.07 + .2 * k);
+    sx.globalAlpha = Math.pow(Math.sin(Math.PI * k), 1.4) * .2; sx.drawImage(puff, x - r, y - r, r * 2, r * 2);
+  }
+  cafeAcc2 += dt * 1.5;
+  while (cafeAcc2 >= 1) { cafeAcc2 -= 1; arom.push({ t: Math.random() * 3 | 0, x: cx + (Math.random() - .5) * cw * 1.3, y: surfY - cw * .05 + Math.random() * 20, l: 0, max: 6 + Math.random() * 3, ph: Math.random() * 6.28, rot: Math.random() * 6.28, vr: (Math.random() - .5) * 1.2, s: cw * (.028 + Math.random() * .02) }); }
+  for (let i = arom.length - 1; i >= 0; i--) {
+    const p = arom[i]; p.l += dt; const k = p.l / p.max; if (k >= 1) { arom.splice(i, 1); continue; }
+    p.rot += p.vr * dt; sx.globalAlpha = Math.sin(Math.PI * k) * .8;
+    sx.save(); sx.translate(p.x + Math.sin(p.ph + p.l * .8) * cw * .06, p.y - k * steamH * .75); sx.rotate(p.rot); drawBit(p.t, p.s); sx.restore();
+  }
+  sx.globalAlpha = 1;
+}
+function drawBit(t, s) {
+  if (t === 0) { sx.fillStyle = '#a8662f'; sx.beginPath(); sx.roundRect(-s * 1.6, -s * .45, s * 3.2, s * .9, s * .4); sx.fill(); sx.fillStyle = 'rgba(70,30,10,.55)'; sx.fillRect(-s * 1.3, -s * .08, s * 2.6, s * .16); }
+  else if (t === 1) { sx.fillStyle = '#4a2a17'; sx.beginPath(); sx.ellipse(0, 0, s, s * .68, 0, 0, 7); sx.fill(); sx.strokeStyle = '#26130a'; sx.lineWidth = s * .16; sx.beginPath(); sx.moveTo(-s * .8, 0); sx.quadraticCurveTo(0, s * .25, s * .8, 0); sx.stroke(); }
+  else { sx.fillStyle = '#fff3e2'; sx.beginPath(); sx.roundRect(-s, -s * .8, s * 2, s * 1.6, s * .5); sx.fill(); sx.strokeStyle = 'rgba(190,150,110,.5)'; sx.lineWidth = 1; sx.stroke(); }
+}
+/*CAFE_END*/
+
+/* ---------- кофейня: подключение к единому меню ---------- */
+function sceneLayout() {
+  SD = Math.min(1.5, window.devicePixelRatio || 1); SW = innerWidth; SH = innerHeight;
+  scn.width = SW * SD; scn.height = SH * SD; scn.style.width = SW + 'px'; scn.style.height = SH + 'px';
+  const z = $('#cupzone').getBoundingClientRect();
+  if (z.height > 40) lastZone = { x: z.left, y: z.top, w: z.width, h: z.height };
+  buildGeo(lastZone || { x: 0, y: SH * .3, w: SW, h: SH * .4 }); renderLayers();
+}
+function cafeFrame(t) {
+  cafeRaf = 0; if (!cafeOn) return;
+  const dt = Math.min(.05, (t - cafeLast) / 1000 || 0); cafeLast = t; cafeDraw(dt);
+  cafeRaf = requestAnimationFrame(cafeFrame);
+}
+function updateCafe() {
+  if (!cafeReady) return;
+  const menuOn = $('#menu').classList.contains('show');
+  const on = menuOn || ['#wait', '#stats', '#set', '#rules'].some(i => $(i).classList.contains('show'));
+  dimT = menuOn ? 0 : .5;
+  if (on && !cafeOn) { cafeOn = true; scn.style.display = 'block'; sceneLayout(); cafeLast = performance.now(); if (!cafeRaf) cafeRaf = requestAnimationFrame(cafeFrame); }
+  else if (!on && cafeOn) { cafeOn = false; scn.style.display = 'none'; }
+  else if (on && menuOn && !lastMenuOn) sceneLayout();
+  lastMenuOn = menuOn;
+}
+// единое меню: во время партии главная кнопка превращается в «Продолжить игру»
+const inGame = () => !!(S && S.win == null && (ready || botMode));
+function renderMenu() {
+  const g = inGame();
+  ['#new', '#vsbot'].forEach(i => $(i).style.display = g ? 'none' : '');
+  ['#resume', '#leave'].forEach(i => $(i).style.display = g ? '' : 'none');
+  armed = false; $('#leave').textContent = 'Выйти из матча'; $('#lnote').textContent = '';
+}
+new ResizeObserver(() => { if (cafeOn) sceneLayout(); }).observe($('#cupzone'));
+addEventListener('resize', () => { if (cafeOn) sceneLayout(); });
+cafeReady = true; updateCafe();
 
 fetch('/config').then(r => r.json()).then(j => cfg = j).catch(() => {}).finally(() => {
   size(); requestAnimationFrame(frame);
