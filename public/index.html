@@ -847,80 +847,110 @@ function paintBall(g, x, y, r, skin) {
 const cueSkin = () => !S ? ballSkin : S.turn === me ? ballSkin : (botMode ? 'classic' : oppBall);
 function drawCueBall(b) { if (cueSkin() === 'snow') paintBall(cx, b.x, b.y, R, 'snow'); else drawBall(b, 0); }
 /*TREE_START*/
-const TREE_L = 210, TREE_N = 6, TREE_W = 34;
-const TREE_ORN = [[48, 0, '#ffd36b'], [70, -4, '#ff5a5f'], [90, 5, '#5aa9ff'], [112, -7, '#ffd36b'], [126, 8, '#e8eef5'], [146, -9, '#ff5a5f'], [158, 4, '#5aa9ff'], [176, -11, '#ffd36b'], [184, 10, '#ff5a5f'], [198, -3, '#5aa9ff']];
+const TREE_L = 210, TREE_N = 6, TREE_W = 34, TIER_LEN = TREE_L * .3;
+const TREE_COL = ['#ffd36b', '#ff5a5f', '#5aa9ff', '#e8eef5'];
 const treeHW = x => TREE_W / 2 * Math.min(1, x / (TREE_L * .96));
-const treeLat = (st, x) => Math.sin(st.ph - x * .045) * st.amp * Math.pow(x / TREE_L, 1.3);
-// ярус ёлки: треугольник с вогнутыми сторонами, вершиной к шару
-function treeTier(g, k, st) {
-  const L = TREE_L, a0 = k * L * .13, b0 = a0 + L * .3, hw = treeHW(b0), o = treeLat(st, (a0 + b0) / 2), m = a0 + (b0 - a0) * .45;
-  g.beginPath(); g.moveTo(a0, o); g.quadraticCurveTo(m, o - hw * .85, b0, o - hw);
-  g.quadraticCurveTo(b0 - hw * .55, o, b0, o + hw); g.quadraticCurveTo(m, o + hw * .85, a0, o); g.closePath();
-  return [hw, o, b0];
+const tierA = k => k * TREE_L * .13;            // вершина яруса всегда лежит на оси кия: ось и ствол неподвижны
+const tierHW = k => treeHW(tierA(k) + TIER_LEN);
+const TREE_ORN = [[0, 'c'], [1, .2], [1, .8], [2, .15], [2, .85], [2, 'c'], [3, .2], [3, .8], [4, .15], [4, .85], [4, 'c'], [5, .2], [5, .8]];
+function newTreeState() { return { th: Array(TREE_N).fill(0), w: Array(TREE_N).fill(0), sc: Array(TREE_N).fill(1), sv: Array(TREE_N).fill(0), hide: 0, last: null, lw: 0 }; }
+// точка гирлянды на нижней кромке яруса (t от 0 до 1), координаты от вершины яруса
+function swag(k, t) { const len = TIER_LEN, hw = tierHW(k), u = 1 - t; return [u * u * len + 2 * u * t * (len - hw * .55) + t * t * len, -u * u * hw + t * t * hw]; }
+function ornPos(k, t) { if (t === 'c') return [TIER_LEN * .62, 0]; const [x, y] = swag(k, t); return [x - 3.2, y * .78]; }
+// ярус вращается вокруг своей вершины и слегка «дышит» по размеру
+function tierXf(g, k, st) { const s = st.sc[k]; g.translate(tierA(k), 0); g.rotate(st.th[k]); g.scale(1 - .12 * (s - 1), s); }
+function tierPt(k, st, px, py) { const s = st.sc[k], x = px * (1 - .12 * (s - 1)), y = py * s, c = Math.cos(st.th[k]), n = Math.sin(st.th[k]); return [tierA(k) + x * c - y * n, x * n + y * c]; }
+function tierPath(g, k) {
+  const len = TIER_LEN, hw = tierHW(k), m = len * .45;
+  g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(m, -hw * .85, len, -hw);
+  g.quadraticCurveTo(len - hw * .55, 0, len, hw); g.quadraticCurveTo(m, hw * .85, 0, 0); g.closePath();
+}
+// пружинки: при повороте кия ветки запаздывают (нижние сильнее), после удара вздрагивают и успокаиваются
+function treeUpdate(st, a, dt) {
+  dt = Math.max(.001, Math.min(.05, dt));
+  const w = st.last == null ? 0 : Math.max(-14, Math.min(14, Math.atan2(Math.sin(a - st.last), Math.cos(a - st.last)) / dt)); st.last = a;
+  const dw = w - st.lw; st.lw = w, n = Math.max(1, Math.ceil(dt / .008)), h = dt / n;
+  for (let k = 0; k < TREE_N; k++) {
+    st.w[k] -= (.25 + k * .08) * dw;
+    const om = 14 - k * 1.3, z = .16, os = 17 - k * .8, zs = .22;
+    for (let i = 0; i < n; i++) {
+      st.w[k] += (-om * om * st.th[k] - 2 * z * om * st.w[k]) * h; st.th[k] += st.w[k] * h;
+      st.sv[k] += (-os * os * (st.sc[k] - 1) - 2 * zs * os * st.sv[k]) * h; st.sc[k] += st.sv[k] * h;
+    }
+    st.th[k] = Math.max(-.45, Math.min(.45, st.th[k])); st.sc[k] = Math.max(.7, Math.min(1.4, st.sc[k]));
+  }
 }
 // сама ёлка в своих координатах: x от вершины (у шара) к стволу (рукоять), y вбок
 function treeBody(g, st, t, now) {
-  const L = TREE_L, base = g.globalAlpha;
-  g.fillStyle = '#7d4b2a'; g.beginPath(); g.roundRect(L - 12, treeLat(st, L) - 4.5, 24, 9, 3); g.fill();
-  g.fillStyle = '#a8703f'; g.fillRect(L - 10, treeLat(st, L) - 4.5, 20, 2.4);
+  const L = TREE_L, base = g.globalAlpha, oa = Math.max(0, Math.min(1, (now - st.hide) / 500));
+  g.fillStyle = '#7d4b2a'; g.beginPath(); g.roundRect(L - 12, -4.5, 24, 9, 3); g.fill();
+  g.fillStyle = '#a8703f'; g.fillRect(L - 10, -4.5, 20, 2.4);
   for (let k = TREE_N - 1; k >= 0; k--) {
-    const [hw, o, b0] = treeTier(g, k, st);
-    const gr = g.createLinearGradient(0, o - hw, 0, o + hw); gr.addColorStop(0, '#1b7a42'); gr.addColorStop(.5, k % 2 ? '#3ebb69' : '#4ccb76'); gr.addColorStop(1, '#17703f');
+    const len = TIER_LEN, hw = tierHW(k);
+    g.save(); tierXf(g, k, st); tierPath(g, k);
+    const gr = g.createLinearGradient(0, -hw, 0, hw); gr.addColorStop(0, '#1b7a42'); gr.addColorStop(.5, k % 2 ? '#3ebb69' : '#4ccb76'); gr.addColorStop(1, '#17703f');
     g.fillStyle = gr; g.fill(); g.strokeStyle = 'rgba(10,60,30,.55)'; g.lineWidth = .8; g.stroke();
     g.fillStyle = 'rgba(255,255,255,.92)';
-    g.beginPath(); g.ellipse(b0 - 1.5, o - hw + 1.2, 3.2, 1.6, .5, 0, 7); g.fill();
-    g.beginPath(); g.ellipse(b0 - 1.5, o + hw - 1.2, 3.2, 1.6, -.5, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(len - 1.5, -hw + 1.2, 3.2, 1.6, .5, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(len - 1.5, hw - 1.2, 3.2, 1.6, -.5, 0, 7); g.fill();
+    // гирлянда по нижней кромке яруса и огоньки
+    g.strokeStyle = '#ffd36b'; g.lineWidth = 1.7; g.lineCap = 'round'; g.setLineDash([1, 4.6]); g.beginPath();
+    g.moveTo(len - 2.5, -hw * .92); g.quadraticCurveTo(len - hw * .55 - 2.5, 0, len - 2.5, hw * .92); g.stroke(); g.setLineDash([]);
+    [.35, .65].forEach((u, j) => {
+      const [x, y] = swag(k, u), al = .55 + .45 * Math.sin(t * 3 + k * 1.7 + j * 2.1); g.fillStyle = ['#ffe9a8', '#ff8a8e', '#9fd0ff'][(k + j) % 3];
+      g.globalAlpha = base * al * .3; g.beginPath(); g.arc(x - 2.5, y, 4, 0, 7); g.fill();
+      g.globalAlpha = base * al; g.beginPath(); g.arc(x - 2.5, y, 1.6, 0, 7); g.fill();
+    });
+    g.globalAlpha = base * oa;
+    TREE_ORN.forEach(([kk, u], i) => {
+      if (kk !== k) return; const [x, y] = ornPos(k, u);
+      g.fillStyle = TREE_COL[i % 4]; g.beginPath(); g.arc(x, y, 2.8, 0, 7); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(x - .9, y - 1, .9, 0, 7); g.fill();
+    });
+    g.globalAlpha = base; g.restore();
   }
-  const gy = x => treeLat(st, x) + Math.sin(x * .11) * treeHW(x) * .45;
-  g.strokeStyle = '#ffd36b'; g.lineWidth = 1.8; g.lineCap = 'round'; g.setLineDash([1, 5]); g.beginPath();
-  for (let x = 26; x <= L - 16; x += 3) x === 26 ? g.moveTo(x, gy(x)) : g.lineTo(x, gy(x));
-  g.stroke(); g.setLineDash([]);
-  for (let i = 0, x = 40; x < L - 14; i++, x += 22) {      // мигающие огоньки
-    const al = .55 + .45 * Math.sin(t * 3 + i * 1.3), y = gy(x); g.fillStyle = ['#ffe9a8', '#ff8a8e', '#9fd0ff'][i % 3];
-    g.globalAlpha = base * al * .3; g.beginPath(); g.arc(x, y, 4.2, 0, 7); g.fill();
-    g.globalAlpha = base * al; g.beginPath(); g.arc(x, y, 1.7, 0, 7); g.fill();
-  }
-  const oa = Math.max(0, Math.min(1, (now - st.hide) / 500));   // игрушки отрастают заново после удара
-  if (oa > 0) TREE_ORN.forEach(([x, y, c]) => {
-    const yy = y + treeLat(st, x); g.globalAlpha = base * oa; g.fillStyle = c; g.beginPath(); g.arc(x, yy, 2.8, 0, 7); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(x - .9, yy - 1, .9, 0, 7); g.fill();
-  });
-  g.globalAlpha = base;
-  const sy = treeLat(st, 0); g.fillStyle = '#ffd54a'; g.strokeStyle = '#f0a800'; g.lineWidth = .7; g.beginPath();
-  for (let i = 0; i < 10; i++) { const an = i * Math.PI / 5, r = i % 2 ? 1.9 : 4.4; g.lineTo(2 + r * Math.cos(an), sy + r * Math.sin(an)); }
+  // звезда на вершине: стоит на оси, переливается
+  const pul = 1 + .1 * Math.sin(t * 4);
+  g.globalAlpha = base * (.3 + .35 * Math.sin(t * 2.6)); g.strokeStyle = '#fff6c8'; g.lineWidth = .9; g.beginPath(); g.moveTo(-6, 0); g.lineTo(10, 0); g.moveTo(2, -8); g.lineTo(2, 8); g.stroke();
+  g.globalAlpha = base; g.fillStyle = '#ffd54a'; g.strokeStyle = '#f0a800'; g.lineWidth = .7; g.beginPath();
+  for (let i = 0; i < 10; i++) { const an = i * Math.PI / 5, r = (i % 2 ? 1.9 : 4.4) * pul; g.lineTo(2 + r * Math.cos(an), r * Math.sin(an)); }
   g.closePath(); g.fill(); g.stroke();
 }
 /*TREE_END*/
-
-const swayMe = { ph: 0, amp: 0, hide: 0, last: null }, swayOp = { ph: 0, amp: 0, hide: 0, last: null };
-// ёлка качается, когда её поворачивают, и сильнее при ударе
+const swayMe = newTreeState(), swayOp = newTreeState();
 function drawTreeCue(g, c, a, pull, al, off, st) {
   const dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, d0 = R + 5 + pull, o = off || 0;
-  const da = st.last == null ? 0 : Math.atan2(Math.sin(a - st.last), Math.cos(a - st.last)); st.last = a;
-  st.amp = Math.min(9, st.amp + Math.abs(da) * 80) * Math.exp(-2.3 * gdt); st.ph += gdt * (6 + st.amp * .6);
+  treeUpdate(st, a, gdt);
   const tx = c.x - dx * d0 + nx * o, ty = c.y - dy * d0 + ny * o, now = performance.now();
   g.save(); g.globalAlpha = al == null ? 1 : al;
   g.save(); g.translate(tx + 2.5, ty + 3.5); g.rotate(a + Math.PI); g.fillStyle = 'rgba(0,0,0,.2)';
-  for (let k = TREE_N - 1; k >= 0; k--) { treeTier(g, k, st); g.fill(); }
+  for (let k = TREE_N - 1; k >= 0; k--) { g.save(); tierXf(g, k, st); tierPath(g, k); g.fill(); g.restore(); }
   g.restore();
   g.translate(tx, ty); g.rotate(a + Math.PI); treeBody(g, st, now / 1000, now); g.restore();
 }
-// игрушки, которые сыплются с ёлки при ударе
+// при ударе: ярусы вздрагивают, с ёлки сыплются игрушки и блёстки
 const orn = [];
 function treeStrike(m, who) {
   const st = who === 'opp' ? swayOp : swayMe, a = m.a, dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, d0 = R + 5 + m.p / 100 * 34;
   const off = (Array.isArray(m.sp) && Number.isFinite(m.sp[0]) ? Math.max(-1, Math.min(1, m.sp[0])) : 0) * 7;
-  const tx = m.cue[0] - dx * d0 + nx * off, ty = m.cue[1] - dy * d0 + ny * off;
-  st.amp = Math.min(14, st.amp + 10); st.hide = performance.now() + 1900;
-  TREE_ORN.forEach(([x, y, col]) => {
-    const ly = y + treeLat(st, x), side = Math.sign(ly) || (Math.random() < .5 ? -1 : 1), sp = 40 + Math.random() * 90, fw = 30 + Math.random() * 110;
-    orn.push({ x: tx - dx * x + dy * ly, y: ty - dy * x - dx * ly, vx: dx * fw + dy * side * sp, vy: dy * fw - dx * side * sp, z: 8, vz: 70 + Math.random() * 120, r: 2.6 + Math.random() * .8, c: col, l: 0, max: 3.2 + Math.random() * .8, b: 0 });
+  const tx = m.cue[0] - dx * d0 + nx * off, ty = m.cue[1] - dy * d0 + ny * off, world = (x, y) => [tx - dx * x + dy * y, ty - dy * x - dx * y];
+  for (let k = 0; k < TREE_N; k++) { st.w[k] += (k % 2 ? 1 : -1) * (2.2 + k * .25); st.sv[k] += 2.2 - k * .15; }
+  st.hide = performance.now() + 1900;
+  TREE_ORN.forEach(([k, u], i) => {
+    const [px, py] = ornPos(k, u), [lx, ly] = tierPt(k, st, px, py), [wx, wy] = world(lx, ly);
+    const side = Math.sign(ly) || (Math.random() < .5 ? -1 : 1), sp = 40 + Math.random() * 90, fw = 30 + Math.random() * 110;
+    orn.push({ x: wx, y: wy, vx: dx * fw + dy * side * sp, vy: dy * fw - dx * side * sp, z: 8, vz: 70 + Math.random() * 120, r: 2.6 + Math.random() * .8, c: TREE_COL[i % 4], l: 0, max: 3.2 + Math.random() * .8, b: 0 });
   });
+  for (let i = 0; i < 26; i++) {       // блёстки
+    const k = Math.random() * TREE_N | 0, px = TIER_LEN * (.25 + .75 * Math.random()), py = (Math.random() * 2 - 1) * tierHW(k) * px / TIER_LEN * .9;
+    const [lx, ly] = tierPt(k, st, px, py), [wx, wy] = world(lx, ly);
+    orn.push({ s: true, x: wx, y: wy, vx: (Math.random() - .5) * 80 + dx * 30, vy: (Math.random() - .5) * 80 + dy * 30, z: 6 + Math.random() * 10, vz: 30 + Math.random() * 70, r: 1.6 + Math.random() * 2.2, c: ['#fff6d0', '#ffd36b', '#cfe9ff'][i % 3], l: 0, max: 1.1 + Math.random() * .9, b: 3 });
+  }
 }
 function ornStep(d) {
   for (let i = orn.length - 1; i >= 0; i--) {
     const o = orn[i]; o.l += d; if (o.l > o.max) { orn.splice(i, 1); continue; }
-    o.x += o.vx * d; o.y += o.vy * d; o.vz -= 520 * d; o.z += o.vz * d;
+    o.x += o.vx * d; o.y += o.vy * d; o.vz -= (o.s ? 140 : 520) * d; o.z += o.vz * d;
     if (o.z <= 0) { o.z = 0; if (o.vz < -60 && o.b < 3) { o.vz = -o.vz * .5; o.b++; } else o.vz = 0; }
     if (o.z === 0) { const k = Math.exp(-2.2 * d); o.vx *= k; o.vy *= k; }
     if (o.x < M + 4) { o.x = M + 4; o.vx = Math.abs(o.vx) * .6; } if (o.x > W - M - 4) { o.x = W - M - 4; o.vx = -Math.abs(o.vx) * .6; }
@@ -930,6 +960,7 @@ function ornStep(d) {
 function drawOrn() {
   for (const o of orn) {
     const a = Math.min(1, (o.max - o.l) / .6), rr = o.r * (1 + o.z * .01), py = o.y - o.z * .55;
+    if (o.s) { cx.globalAlpha = a * (.55 + .45 * Math.sin(o.l * 18 + o.x)); cx.fillStyle = o.c; starG(cx, o.x, py, o.r * 1.6); continue; }
     cx.globalAlpha = a * .28; cx.fillStyle = '#000'; cx.beginPath(); cx.ellipse(o.x + 1, o.y + 1.5, o.r, o.r * .6, 0, 0, 7); cx.fill();
     cx.globalAlpha = a; cx.fillStyle = o.c; cx.beginPath(); cx.arc(o.x, py, rr, 0, 7); cx.fill();
     cx.fillStyle = 'rgba(255,255,255,.75)'; cx.beginPath(); cx.arc(o.x - rr * .3, py - rr * .35, rr * .3, 0, 7); cx.fill();
@@ -940,7 +971,7 @@ const cueSkinOf = who => who === 'opp' ? (botMode ? 'classic' : oppCue) : (isOwn
 // превью кия в карточке
 function paintCue(g, w, h, skin) {
   g.save(); g.translate(5, h / 2);
-  if (skin === 'tree') { const k = (w - 10) / (TREE_L + 14); g.scale(k, k); treeBody(g, { ph: 0, amp: 0, hide: 0 }, 0, performance.now() + 9e5); }
+  if (skin === 'tree') { const k = (w - 10) / (TREE_L + 14); g.scale(k, k); treeBody(g, newTreeState(), 0, performance.now() + 9e5); }
   else {
     const L = w - 10, gr = g.createLinearGradient(0, 0, L, 0); gr.addColorStop(0, '#EAD7AE'); gr.addColorStop(.5, '#C9A66B'); gr.addColorStop(1, '#5B4125');
     g.fillStyle = gr; g.beginPath(); g.moveTo(0, -1.7); g.lineTo(L, -3.8); g.lineTo(L, 3.8); g.lineTo(0, 1.7); g.closePath(); g.fill();
