@@ -293,7 +293,8 @@ const canAct = () => ready && S && S.turn === me && !sim && !pending && S.win ==
 
 function launch(m) {
   play('cue', m.p / 100);
-  oppAim = null; strike = { x: m.cue[0], y: m.cue[1], a: m.a, p: m.p / 100 * 34, o: (Array.isArray(m.sp) && Number.isFinite(m.sp[0]) ? Math.max(-1, Math.min(1, m.sp[0])) : 0) * 7, t: performance.now() };
+  oppAim = null; strike = { x: m.cue[0], y: m.cue[1], a: m.a, p: m.p / 100 * 34, o: (Array.isArray(m.sp) && Number.isFinite(m.sp[0]) ? Math.max(-1, Math.min(1, m.sp[0])) : 0) * 7, t: performance.now(), who: S.turn === me ? 'me' : 'opp' };
+  if (cueSkinOf(strike.who) === 'tree') treeStrike(m, strike.who);
   const c = balls[0]; c.x = m.cue[0]; c.y = m.cue[1];
   initSpin(c, m.a, m.p / 100 * 2150, m.sp); spark(c.x, c.y, 6, 140);
   const g = S.g[S.turn];
@@ -470,6 +471,7 @@ function draw() {
   drawTable(cx, table);
   drawTrail();
   balls.forEach((b, i) => { if (b.on && i) drawBall(b, i); });
+  drawOrn();
   const c = balls[0];
   if (c.on) {
     if (canAct()) {
@@ -477,7 +479,7 @@ function draw() {
       cx.strokeStyle = 'rgba(255,255,255,.55)'; cx.lineWidth = 1.5; cx.setLineDash([5, 6]);
       cx.beginPath(); cx.moveTo(c.x, c.y); cx.lineTo(c.x + dx * t, c.y + dy * t); cx.stroke(); cx.setLineDash([]);
       cx.beginPath(); cx.arc(c.x + dx * t, c.y + dy * t, R, 0, 7); cx.stroke();
-      drawCue(c, angle, pull, 1, spin[0] * 7);
+      drawCue(c, angle, pull, 1, spin[0] * 7, 'me');
     }
     drawOppCue(c);
     drawStrike();
@@ -489,7 +491,7 @@ let last = 0, acc = 0;
 function frame(t) {
   const d = Math.min(.05, (t - last) / 1000 || 0); last = t;
   if (sim) { acc += d; while (acc >= 1 / 120) { acc -= 1 / 120; step(); if (!moving()) { finish(); break; } } }
-  tick(d); fxStep(d); if (!cafeOn) draw(); requestAnimationFrame(frame);
+  gdt = d; tick(d); fxStep(d); if (!cafeOn) draw(); requestAnimationFrame(frame);
 }
 function size() {
   const r = $('#stage').getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
@@ -527,11 +529,12 @@ function on(m) {
     if (!S) { fresh(m.first); if (m.snap) apply(m.snap); }
     else if (m.snap && !sim) apply(m.snap);
     if (ready && m.toss && !coin) coinChoose(m.toss.caller);
-    out({ t: 'table', v: table }); out({ t: 'skin', ball: ballSkin });
+    isOwner = !!m.owner; out({ t: 'table', v: table }); out({ t: 'skin', ball: ballSkin }); out({ t: 'cue', v: isOwner ? cueMine : 'classic' });
     ui();
   } else if (m.t === 'aim') onAim(m);
   else if (m.t === 'otable') oppTable = m.v === 'winter' ? 'winter' : 'classic';
   else if (m.t === 'oskin') oppBall = m.ball === 'snow' ? 'snow' : 'classic';
+  else if (m.t === 'ocue') oppCue = m.v === 'tree' ? 'tree' : 'classic';
   else if (m.t === 'emo') showEmo('op', m.e);
   else if (m.t === 'toss') { fresh(0); coinChoose(m.caller); }
   else if (m.t === 'tossres') tossRes(m);
@@ -599,7 +602,7 @@ function exitRoom() {
   botMode = false; clearTimeout(botTimer);
   out({ t: 'leave' }); const w = ws; room = null; try { w.close(); } catch (e) {}
   S = null; sim = null; ready = false; pending = false; oppOnline = true; oppGone = false; endTitle = endNote = '';
-  coin = null; oppTable = 'classic'; oppBall = 'classic'; ['#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
+  coin = null; oppTable = 'classic'; oppBall = 'classic'; oppCue = 'classic'; ['#end', '#wait', '#rules', '#stats', '#set', '#coin'].forEach(id => show(id, false));
   $('#tm').textContent = '30'; $('#copy').textContent = 'Скопировать ссылку'; show('#menu'); loadCard();
 }
 $('#leave').onclick = () => {
@@ -702,7 +705,8 @@ setTimeout(() => EM.forEach(e => { if (typeof e !== 'string') new Image().src = 
 
 /* ---------- кий: свой, соперника и удар ---------- */
 let oppAim = null, oa = 0, op = 60, strike = null, lastAim = 0;
-function drawCue(c, a, pull, al, off) {
+function drawCue(c, a, pull, al, off, who) {
+  if (cueSkinOf(who) === 'tree') return drawTreeCue(cx, c, a, pull, al, off, who === 'opp' ? swayOp : swayMe);
   const dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, d0 = R + 5 + pull, L = 200;
   const o = off || 0, tx = c.x - dx * d0 + nx * o, ty = c.y - dy * d0 + ny * o, bx = c.x - dx * (d0 + L) + nx * o, by = c.y - dy * (d0 + L) + ny * o;
   cx.save(); cx.globalAlpha = al == null ? 1 : al;
@@ -715,12 +719,12 @@ function drawCue(c, a, pull, al, off) {
 function drawOppCue(c) {
   if (!oppAim || !S || S.turn === me || sim || pending || S.win != null || coin || !ready) return;
   let d = oppAim.a - oa; d = Math.atan2(Math.sin(d), Math.cos(d)); oa += d * .35; op += (oppAim.p - op) * .3;
-  drawCue(c, oa, op / 100 * 34, .95, (oppAim.sp ? oppAim.sp[0] : 0) * 7);
+  drawCue(c, oa, op / 100 * 34, .95, (oppAim.sp ? oppAim.sp[0] : 0) * 7, 'opp');
 }
 function drawStrike() {
   if (!strike) return; const t = performance.now() - strike.t;
   if (t > 170) { strike = null; return; }
-  drawCue({ x: strike.x, y: strike.y }, strike.a, strike.p * Math.max(0, 1 - t / 120), 1 - t / 200, strike.o);
+  drawCue({ x: strike.x, y: strike.y }, strike.a, strike.p * Math.max(0, 1 - t / 120), 1 - t / 200, strike.o, strike.who);
 }
 function sendAim(force) {
   if (!(S && S.turn === me && !sim && !pending && ready && S.win == null && !coin)) return;
@@ -787,6 +791,7 @@ function spark(x, y, n, speed) {
 }
 const ring = (x, y) => { if (fxOn() && !planning) sparks.push({ k: 'r', x, y, life: .5, max: .5 }); };
 function fxStep(d) {
+  ornStep(d);
   if (fxOn() && sim) balls.forEach(b => {
     if (!b.on || trail.length > 700) return; const sp = Math.hypot(b.vx, b.vy);
     if (sp > 70) trail.push({ x: b.x, y: b.y, life: .55, max: .55, r: R * (.45 + Math.min(.4, sp / 1500)), t: Math.random() < .12 });
@@ -812,8 +817,8 @@ function drawSparks() {
   cx.globalAlpha = 1;
 }
 /* ---------- скины: шар, стол, кий ---------- */
-let ballSkin = 'classic', oppBall = 'classic', skinCat = 'ball';
-try { if (localStorage.getItem('ball') === 'snow') ballSkin = 'snow'; } catch (e) {}
+let ballSkin = 'classic', oppBall = 'classic', skinCat = 'ball', isOwner = false, cueMine = 'classic', oppCue = 'classic', gdt = .016;
+try { if (localStorage.getItem('ball') === 'snow') ballSkin = 'snow'; if (localStorage.getItem('cue') === 'tree') cueMine = 'tree'; } catch (e) {}
 /*SKIN_ART_START*/
 function starG(g, x, y, r) {
   g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r * .22, y - r * .22); g.lineTo(x + r, y); g.lineTo(x + r * .22, y + r * .22);
@@ -841,39 +846,145 @@ function paintBall(g, x, y, r, skin) {
 // на столе белый шар рисуется в скине того, кто бьёт; видно обоим игрокам
 const cueSkin = () => !S ? ballSkin : S.turn === me ? ballSkin : (botMode ? 'classic' : oppBall);
 function drawCueBall(b) { if (cueSkin() === 'snow') paintBall(cx, b.x, b.y, R, 'snow'); else drawBall(b, 0); }
+/*TREE_START*/
+const TREE_L = 210, TREE_N = 6, TREE_W = 34;
+const TREE_ORN = [[48, 0, '#ffd36b'], [70, -4, '#ff5a5f'], [90, 5, '#5aa9ff'], [112, -7, '#ffd36b'], [126, 8, '#e8eef5'], [146, -9, '#ff5a5f'], [158, 4, '#5aa9ff'], [176, -11, '#ffd36b'], [184, 10, '#ff5a5f'], [198, -3, '#5aa9ff']];
+const treeHW = x => TREE_W / 2 * Math.min(1, x / (TREE_L * .96));
+const treeLat = (st, x) => Math.sin(st.ph - x * .045) * st.amp * Math.pow(x / TREE_L, 1.3);
+// ярус ёлки: треугольник с вогнутыми сторонами, вершиной к шару
+function treeTier(g, k, st) {
+  const L = TREE_L, a0 = k * L * .13, b0 = a0 + L * .3, hw = treeHW(b0), o = treeLat(st, (a0 + b0) / 2), m = a0 + (b0 - a0) * .45;
+  g.beginPath(); g.moveTo(a0, o); g.quadraticCurveTo(m, o - hw * .85, b0, o - hw);
+  g.quadraticCurveTo(b0 - hw * .55, o, b0, o + hw); g.quadraticCurveTo(m, o + hw * .85, a0, o); g.closePath();
+  return [hw, o, b0];
+}
+// сама ёлка в своих координатах: x от вершины (у шара) к стволу (рукоять), y вбок
+function treeBody(g, st, t, now) {
+  const L = TREE_L, base = g.globalAlpha;
+  g.fillStyle = '#7d4b2a'; g.beginPath(); g.roundRect(L - 12, treeLat(st, L) - 4.5, 24, 9, 3); g.fill();
+  g.fillStyle = '#a8703f'; g.fillRect(L - 10, treeLat(st, L) - 4.5, 20, 2.4);
+  for (let k = TREE_N - 1; k >= 0; k--) {
+    const [hw, o, b0] = treeTier(g, k, st);
+    const gr = g.createLinearGradient(0, o - hw, 0, o + hw); gr.addColorStop(0, '#1b7a42'); gr.addColorStop(.5, k % 2 ? '#3ebb69' : '#4ccb76'); gr.addColorStop(1, '#17703f');
+    g.fillStyle = gr; g.fill(); g.strokeStyle = 'rgba(10,60,30,.55)'; g.lineWidth = .8; g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.92)';
+    g.beginPath(); g.ellipse(b0 - 1.5, o - hw + 1.2, 3.2, 1.6, .5, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(b0 - 1.5, o + hw - 1.2, 3.2, 1.6, -.5, 0, 7); g.fill();
+  }
+  const gy = x => treeLat(st, x) + Math.sin(x * .11) * treeHW(x) * .45;
+  g.strokeStyle = '#ffd36b'; g.lineWidth = 1.8; g.lineCap = 'round'; g.setLineDash([1, 5]); g.beginPath();
+  for (let x = 26; x <= L - 16; x += 3) x === 26 ? g.moveTo(x, gy(x)) : g.lineTo(x, gy(x));
+  g.stroke(); g.setLineDash([]);
+  for (let i = 0, x = 40; x < L - 14; i++, x += 22) {      // мигающие огоньки
+    const al = .55 + .45 * Math.sin(t * 3 + i * 1.3), y = gy(x); g.fillStyle = ['#ffe9a8', '#ff8a8e', '#9fd0ff'][i % 3];
+    g.globalAlpha = base * al * .3; g.beginPath(); g.arc(x, y, 4.2, 0, 7); g.fill();
+    g.globalAlpha = base * al; g.beginPath(); g.arc(x, y, 1.7, 0, 7); g.fill();
+  }
+  const oa = Math.max(0, Math.min(1, (now - st.hide) / 500));   // игрушки отрастают заново после удара
+  if (oa > 0) TREE_ORN.forEach(([x, y, c]) => {
+    const yy = y + treeLat(st, x); g.globalAlpha = base * oa; g.fillStyle = c; g.beginPath(); g.arc(x, yy, 2.8, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(x - .9, yy - 1, .9, 0, 7); g.fill();
+  });
+  g.globalAlpha = base;
+  const sy = treeLat(st, 0); g.fillStyle = '#ffd54a'; g.strokeStyle = '#f0a800'; g.lineWidth = .7; g.beginPath();
+  for (let i = 0; i < 10; i++) { const an = i * Math.PI / 5, r = i % 2 ? 1.9 : 4.4; g.lineTo(2 + r * Math.cos(an), sy + r * Math.sin(an)); }
+  g.closePath(); g.fill(); g.stroke();
+}
+/*TREE_END*/
+
+const swayMe = { ph: 0, amp: 0, hide: 0, last: null }, swayOp = { ph: 0, amp: 0, hide: 0, last: null };
+// ёлка качается, когда её поворачивают, и сильнее при ударе
+function drawTreeCue(g, c, a, pull, al, off, st) {
+  const dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, d0 = R + 5 + pull, o = off || 0;
+  const da = st.last == null ? 0 : Math.atan2(Math.sin(a - st.last), Math.cos(a - st.last)); st.last = a;
+  st.amp = Math.min(9, st.amp + Math.abs(da) * 80) * Math.exp(-2.3 * gdt); st.ph += gdt * (6 + st.amp * .6);
+  const tx = c.x - dx * d0 + nx * o, ty = c.y - dy * d0 + ny * o, now = performance.now();
+  g.save(); g.globalAlpha = al == null ? 1 : al;
+  g.save(); g.translate(tx + 2.5, ty + 3.5); g.rotate(a + Math.PI); g.fillStyle = 'rgba(0,0,0,.2)';
+  for (let k = TREE_N - 1; k >= 0; k--) { treeTier(g, k, st); g.fill(); }
+  g.restore();
+  g.translate(tx, ty); g.rotate(a + Math.PI); treeBody(g, st, now / 1000, now); g.restore();
+}
+// игрушки, которые сыплются с ёлки при ударе
+const orn = [];
+function treeStrike(m, who) {
+  const st = who === 'opp' ? swayOp : swayMe, a = m.a, dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx, d0 = R + 5 + m.p / 100 * 34;
+  const off = (Array.isArray(m.sp) && Number.isFinite(m.sp[0]) ? Math.max(-1, Math.min(1, m.sp[0])) : 0) * 7;
+  const tx = m.cue[0] - dx * d0 + nx * off, ty = m.cue[1] - dy * d0 + ny * off;
+  st.amp = Math.min(14, st.amp + 10); st.hide = performance.now() + 1900;
+  TREE_ORN.forEach(([x, y, col]) => {
+    const ly = y + treeLat(st, x), side = Math.sign(ly) || (Math.random() < .5 ? -1 : 1), sp = 40 + Math.random() * 90, fw = 30 + Math.random() * 110;
+    orn.push({ x: tx - dx * x + dy * ly, y: ty - dy * x - dx * ly, vx: dx * fw + dy * side * sp, vy: dy * fw - dx * side * sp, z: 8, vz: 70 + Math.random() * 120, r: 2.6 + Math.random() * .8, c: col, l: 0, max: 3.2 + Math.random() * .8, b: 0 });
+  });
+}
+function ornStep(d) {
+  for (let i = orn.length - 1; i >= 0; i--) {
+    const o = orn[i]; o.l += d; if (o.l > o.max) { orn.splice(i, 1); continue; }
+    o.x += o.vx * d; o.y += o.vy * d; o.vz -= 520 * d; o.z += o.vz * d;
+    if (o.z <= 0) { o.z = 0; if (o.vz < -60 && o.b < 3) { o.vz = -o.vz * .5; o.b++; } else o.vz = 0; }
+    if (o.z === 0) { const k = Math.exp(-2.2 * d); o.vx *= k; o.vy *= k; }
+    if (o.x < M + 4) { o.x = M + 4; o.vx = Math.abs(o.vx) * .6; } if (o.x > W - M - 4) { o.x = W - M - 4; o.vx = -Math.abs(o.vx) * .6; }
+    if (o.y < M + 4) { o.y = M + 4; o.vy = Math.abs(o.vy) * .6; } if (o.y > H - M - 4) { o.y = H - M - 4; o.vy = -Math.abs(o.vy) * .6; }
+  }
+}
+function drawOrn() {
+  for (const o of orn) {
+    const a = Math.min(1, (o.max - o.l) / .6), rr = o.r * (1 + o.z * .01), py = o.y - o.z * .55;
+    cx.globalAlpha = a * .28; cx.fillStyle = '#000'; cx.beginPath(); cx.ellipse(o.x + 1, o.y + 1.5, o.r, o.r * .6, 0, 0, 7); cx.fill();
+    cx.globalAlpha = a; cx.fillStyle = o.c; cx.beginPath(); cx.arc(o.x, py, rr, 0, 7); cx.fill();
+    cx.fillStyle = 'rgba(255,255,255,.75)'; cx.beginPath(); cx.arc(o.x - rr * .3, py - rr * .35, rr * .3, 0, 7); cx.fill();
+  }
+  cx.globalAlpha = 1;
+}
+const cueSkinOf = who => who === 'opp' ? (botMode ? 'classic' : oppCue) : (isOwner ? cueMine : 'classic');
+// превью кия в карточке
+function paintCue(g, w, h, skin) {
+  g.save(); g.translate(5, h / 2);
+  if (skin === 'tree') { const k = (w - 10) / (TREE_L + 14); g.scale(k, k); treeBody(g, { ph: 0, amp: 0, hide: 0 }, 0, performance.now() + 9e5); }
+  else {
+    const L = w - 10, gr = g.createLinearGradient(0, 0, L, 0); gr.addColorStop(0, '#EAD7AE'); gr.addColorStop(.5, '#C9A66B'); gr.addColorStop(1, '#5B4125');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(0, -1.7); g.lineTo(L, -3.8); g.lineTo(L, 3.8); g.lineTo(0, 1.7); g.closePath(); g.fill();
+    g.fillStyle = '#6FA8C9'; g.fillRect(-3, -1.8, 4, 3.6);
+  }
+  g.restore();
+}
 const SKINS = {
   ball: [['classic', 'Классический'], ['snow', 'Снежок'], null, null, null],
-  table: [['classic', 'Классический'], ['winter', 'Зимний'], null, null, null]
+  table: [['classic', 'Классический'], ['winter', 'Зимний'], null, null, null],
+  cue: [['classic', 'Классический'], ['tree', 'Ёлка (демо)'], null, null, null]
 };
-const CATS = [
+const catsList = () => [
   ['ball', 'Шар', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/></svg>', false],
   ['table', 'Стол', '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="6" cy="9" r="1"/><circle cx="18" cy="9" r="1"/><circle cx="6" cy="15" r="1"/><circle cx="18" cy="15" r="1"/></svg>', false],
-  ['cue', 'Кий', '<svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M17 7l2-2"/></svg>', true]
+  ['cue', 'Кий', '<svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M17 7l2-2"/></svg>', !isOwner]
 ];
 const LOCK = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const SKIN_NOTES = {
   ball: 'Скин белого шара. Когда бьёте вы, оба игрока видят шар в вашем скине.',
-  table: 'Вид стола виден только вам. Ледяные искры и морозный след видят оба игрока, если зимний стол выбран у кого-то из вас.'
+  table: 'Вид стола виден только вам. Ледяные искры и морозный след видят оба игрока, если зимний стол выбран у кого-то из вас.',
+  cue: 'Демонстрационный кий только для вашего аккаунта. Его видят все игроки: он качается, когда вы целитесь, а при ударе с него сыплются игрушки.'
 };
 function renderSkins() {
-  $('#cats').innerHTML = CATS.map(([id, name, svg, off]) => `<button class="cat${id === skinCat ? ' on' : ''}${off ? ' off' : ''}" data-c="${id}">${svg}<span>${name}</span>${off ? '<small>скоро</small>' : ''}</button>`).join('');
+  $('#cats').innerHTML = catsList().map(([id, name, svg, off]) => `<button class="cat${id === skinCat ? ' on' : ''}${off ? ' off' : ''}" data-c="${id}">${svg}<span>${name}</span>${off ? '<small>скоро</small>' : ''}</button>`).join('');
   document.querySelectorAll('#cats .cat:not(.off)').forEach(b => b.onclick = () => { skinCat = b.dataset.c; renderSkins(); });
   const grid = $('#sgrid'); grid.innerHTML = '';
   (SKINS[skinCat] || []).forEach(sk => {
     const b = document.createElement('button'), pv = document.createElement('div'), nm = document.createElement('span');
     pv.className = 'pv';
     if (!sk) { b.className = 'sk lock'; pv.innerHTML = LOCK; nm.textContent = 'Скоро'; b.append(pv, nm); grid.append(b); return; }
-    const cur = skinCat === 'ball' ? ballSkin : table, cv2 = document.createElement('canvas'), g = cv2.getContext('2d');
+    const cur = skinCat === 'ball' ? ballSkin : skinCat === 'cue' ? cueMine : table, cv2 = document.createElement('canvas'), g = cv2.getContext('2d');
     b.className = 'sk' + (sk[0] === cur ? ' on' : '');
     if (skinCat === 'ball') { cv2.width = cv2.height = 96; cv2.style.width = cv2.style.height = '48px'; paintBall(g, 48, 48, 40, sk[0]); }
+    else if (skinCat === 'cue') { cv2.width = 168; cv2.height = 84; cv2.style.width = '84px'; cv2.style.height = '42px'; paintCue(g, 168, 84, sk[0]); }
     else { cv2.width = 168; cv2.height = 84; cv2.style.width = '84px'; cv2.style.height = '42px'; g.scale(168 / W, 168 / W); drawTable(g, sk[0]); }
     nm.textContent = sk[1]; pv.append(cv2); b.append(pv, nm);
-    b.onclick = () => skinCat === 'ball' ? setBall(sk[0]) : setTable(sk[0]);
+    b.onclick = () => skinCat === 'ball' ? setBall(sk[0]) : skinCat === 'cue' ? setCue(sk[0]) : setTable(sk[0]);
     grid.append(b);
   });
   $('#sknote').textContent = SKIN_NOTES[skinCat] || '';
 }
 function setTable(v) { table = v; try { localStorage.setItem('table', v); } catch (e) {} out({ t: 'table', v }); renderSkins(); }
+function setCue(v) { cueMine = v; try { localStorage.setItem('cue', v); } catch (e) {} out({ t: 'cue', v: isOwner ? v : 'classic' }); renderSkins(); }
 function setBall(v) { ballSkin = v; try { localStorage.setItem('ball', v); } catch (e) {} out({ t: 'skin', ball: v }); renderSkins(); }
 renderSkins();
 
@@ -915,7 +1026,7 @@ function loadCard() {
     const w = new WebSocket(url());
     w.onopen = () => w.send(JSON.stringify({ t: 'stats', init: tg.initData }));
     w.onmessage = e => {
-      const m = JSON.parse(e.data).me;
+      const d = JSON.parse(e.data), m = d.me; isOwner = !!d.admin;
       if (m) { $('#pp').textContent = m.pts; $('#ps').textContent = 'Победы ' + m.w + ' · Поражения ' + m.l + (m.rank ? ' · Место ' + m.rank : ''); }
       w.close();
     };
