@@ -99,7 +99,7 @@ const rooms = new Map();
 const send = (w, o) => w && w.readyState === 1 && w.send(JSON.stringify(o));
 function info(r) {
   if (r.p[0] && r.p[1] && !r.started && !r.tossDone && !r.toss) r.toss = { caller: r.lastWin == null ? 1 : 1 - r.lastWin };
-  r.p.forEach((x, i) => x && send(x.ws, { t: 'state', me: i, names: r.p.map(y => y && y.user.name), first: r.first, snap: r.snap, online: r.p.map(y => !!(y && y.ws)), toss: r.toss }));
+  r.p.forEach((x, i) => x && send(x.ws, { t: 'state', me: i, names: r.p.map(y => y && y.user.name), first: r.first, snap: r.snap, online: r.p.map(y => !!(y && y.ws)), toss: r.toss, owner: !!ADMIN && x.user.id === ADMIN }));
 }
 
 function record(r, win) {
@@ -126,7 +126,7 @@ wss.on('connection', ws => {
       const sorted = Object.entries(stats).map(([id, x]) => row(id, x)).sort(by).map((x, i) => ({ ...x, rank: i + 1 }));
       const all = sorted.slice(0, 30), meRow = sorted.find(x => x.me);
       if (meRow && meRow.rank > 30) all.push(meRow);
-      return send(ws, { t: 'stats', friends, all, me: meRow || { name: u.name, w: 0, l: 0, pts: 0, rank: null } });
+      return send(ws, { t: 'stats', friends, all, me: meRow || { name: u.name, w: 0, l: 0, pts: 0, rank: null }, admin: !!ADMIN && u.id === ADMIN });
     }
     if (m.t === 'join') {
       const user = auth(m.init); if (!user) return send(ws, { t: 'err' });
@@ -150,6 +150,11 @@ wss.on('connection', ws => {
       const c = Array.isArray(m.c) && m.c.length === 2 && m.c.every(Number.isFinite) ? m.c : null;
       const sp = Array.isArray(m.sp) && m.sp.length === 2 && m.sp.every(Number.isFinite) ? m.sp.map(v => Math.max(-1, Math.min(1, v))) : null;
       send(other && other.ws, { t: 'aim', a: m.a, p: Math.max(0, Math.min(100, m.p)), c, sp });
+    } else if (m.t === 'cue') {
+      // кий «Ёлка» доступен только владельцу (ADMIN_ID); остальным сервер её не пропустит
+      if (m.v !== 'classic' && m.v !== 'tree') return;
+      if (m.v === 'tree' && !(ADMIN && room.p[me].user.id === ADMIN)) return;
+      send(other && other.ws, { t: 'ocue', v: m.v });
     } else if (m.t === 'skin') {
       if (m.ball !== 'classic' && m.ball !== 'snow') return;
       send(other && other.ws, { t: 'oskin', ball: m.ball });
